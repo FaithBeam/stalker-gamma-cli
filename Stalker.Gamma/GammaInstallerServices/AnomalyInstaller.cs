@@ -112,48 +112,70 @@ public class AnomalyInstaller(
             return false;
         }
 
+        _activeUrl = _mirrorUrl;
+        return await TryDownloadFromMirrorAsync(
+            _hc,
+            _mirrorUrl,
+            MirrorPartialDownloadPath,
+            MirrorDownloadPath,
+            StalkerAnomalyMirrorMd5,
+            p => OnProgress(GammaProgressType.Download, p.Percent, p),
+            MirrorDownloadAttempts,
+            cancellationToken
+        );
+    }
+
+    /// <summary>
+    /// Downloads <paramref name="mirrorUrl"/> to <paramref name="partialPath"/>, checking its MD5 as
+    /// it downloads, and moves it to <paramref name="downloadPath"/> once it matches. A dropped
+    /// connection is retried, continuing the partial file. Returns false when it still fails or the
+    /// MD5 doesn't match, which isn't retried since the mirror would serve the same file again.
+    /// </summary>
+    internal static async Task<bool> TryDownloadFromMirrorAsync(
+        HttpClient hc,
+        string mirrorUrl,
+        string partialPath,
+        string downloadPath,
+        string expectedMd5,
+        Action<DownloadProgress> onProgress,
+        int attempts,
+        CancellationToken cancellationToken
+    )
+    {
         try
         {
-            _activeUrl = _mirrorUrl;
             for (var attempt = 1; ; attempt++)
             {
                 try
                 {
                     await DownloadFileFast.DownloadAsync(
-                        _hc,
-                        _mirrorUrl,
-                        MirrorPartialDownloadPath,
-                        p => OnProgress(GammaProgressType.Download, p.Percent, p),
+                        hc,
+                        mirrorUrl,
+                        partialPath,
+                        onProgress,
                         cancellationToken,
-                        resume: true
+                        resume: true,
+                        expectedMd5: expectedMd5
                     );
                     break;
                 }
                 // the partial file is kept so the next attempt continues where the connection dropped
-                catch (DownloadFileFastException)
-                    when (attempt < MirrorDownloadAttempts
+                catch (DownloadFileFastException e)
+                    when (e is not DownloadFileFastMd5MismatchException
+                        && attempt < attempts
                         && !cancellationToken.IsCancellationRequested
                     ) { }
             }
 
-            if (
-                await HashMatchesAsync(
-                    MirrorPartialDownloadPath,
-                    StalkerAnomalyMirrorMd5,
-                    cancellationToken
-                )
-            )
-            {
-                File.Move(MirrorPartialDownloadPath, MirrorDownloadPath, overwrite: true);
-                return true;
-            }
+            File.Move(partialPath, downloadPath, overwrite: true);
+            return true;
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested) { }
 
         // a cancelled download skips this and keeps its partial file so the next run resumes it
-        if (File.Exists(MirrorPartialDownloadPath))
+        if (File.Exists(partialPath))
         {
-            File.Delete(MirrorPartialDownloadPath);
+            File.Delete(partialPath);
         }
         return false;
     }
