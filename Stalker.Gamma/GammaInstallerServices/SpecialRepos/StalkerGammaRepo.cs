@@ -12,7 +12,7 @@ public class StalkerGammaRepo(
     string anomalyDir,
     string url,
     string branch,
-    GitService gitService
+    SpecialRepoDownloader specialRepoDownloader
 ) : IStalkerGammaRepo
 {
     public string Name { get; } = "Stalker_GAMMA";
@@ -25,28 +25,17 @@ public class StalkerGammaRepo(
     private string AnomalyDir => anomalyDir;
     private readonly GammaProgress _gammaProgress = gammaProgress;
 
-    public virtual Task DownloadAsync(CancellationToken cancellationToken = default)
+    public virtual async Task DownloadAsync(CancellationToken cancellationToken = default)
     {
         try
         {
-            if (Directory.Exists(DownloadPath))
-            {
-                gitService.FetchGitRepo(
-                    DownloadPath,
-                    ct: cancellationToken,
-                    onProgress: pct => OnProgress(GammaProgressType.Download, pct)
-                );
-            }
-            else
-            {
-                gitService.CloneGitRepo(
-                    DownloadPath,
-                    Url,
-                    onProgress: pct => OnProgress(GammaProgressType.Download, pct),
-                    ct: cancellationToken,
-                    bare: true
-                );
-            }
+            await specialRepoDownloader.DownloadAsync(
+                Name,
+                DownloadPath,
+                Url,
+                OnProgress,
+                cancellationToken
+            );
             Downloaded = true;
         }
         catch (Exception e) when (!cancellationToken.IsCancellationRequested)
@@ -64,7 +53,6 @@ public class StalkerGammaRepo(
                 e
             );
         }
-        return Task.CompletedTask;
     }
 
     public async Task ExpandFilesAsync(

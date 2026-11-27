@@ -40,6 +40,7 @@ public static class ServiceCollectionExtensions
             .AddScoped<ArchiveService>()
             .AddScoped<StalkerGammaServerClientFactory>()
             .AddScoped<GitService>()
+            .AddScoped<SpecialRepoDownloader>()
             .AddScoped<ModDbService>()
             .AddScoped<ModDbMirrorService>()
             .AddScoped<NetworkServiceFactory>()

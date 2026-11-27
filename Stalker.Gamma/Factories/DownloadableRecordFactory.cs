@@ -52,7 +52,7 @@ public class DownloadableRecordFactory(
     IHttpClientFactory httpClientFactory,
     GammaProgress gammaProgress,
     ArchiveService archiveService,
-    GitService gitService,
+    SpecialRepoDownloader specialRepoDownloader,
     GetCanonicalLinkFromModDbStartLink getCanonicalLinkFromModDbStartLink,
     ModDbGetAddonMetadataService modDbGetAddonMetadataService,
     ModDbService modDbService,
@@ -81,7 +81,14 @@ public class DownloadableRecordFactory(
         string gammaDir,
         string gammaSetupRepo,
         string gammaSetupBranch
-    ) => new GammaSetupRepo(gammaProgress, gammaDir, gammaSetupRepo, gammaSetupBranch, gitService);
+    ) =>
+        new GammaSetupRepo(
+            gammaProgress,
+            gammaDir,
+            gammaSetupRepo,
+            gammaSetupBranch,
+            specialRepoDownloader
+        );
 
     public IDownloadableRecord CreateGammaLargeFilesRecord(
         string gammaDir,
@@ -93,7 +100,7 @@ public class DownloadableRecordFactory(
             gammaDir,
             gammaLargeFilesRepo,
             gammaLargeFilesBranch,
-            gitService
+            specialRepoDownloader
         );
 
     public IDownloadableRecord CreateStalkerGammaRecord(
@@ -108,7 +115,7 @@ public class DownloadableRecordFactory(
             anomalyDir,
             stalkerGammaRepo,
             stalkerGammaBranch,
-            gitService
+            specialRepoDownloader
         );
 
     public IDownloadableRecord CreateTeivazAnomalyGunslingerRecord(
@@ -121,7 +128,7 @@ public class DownloadableRecordFactory(
             gammaDir,
             teivazAnomalyGunslingerRepo,
             teivazAnomalyGunslingerBranch,
-            gitService
+            specialRepoDownloader
         );
 
     public List<IDownloadableRecord> CreateGroupedDownloadableRecords(
