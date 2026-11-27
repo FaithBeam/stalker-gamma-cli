@@ -246,4 +246,15 @@ public class OfflineInstallTests : IDisposable
 
         Assert.Contains("simple_addon.zip", e.ToString());
     }
+
+    [SevenZipFact]
+    public async Task A_missing_mod_organizer_archive_fails_the_install()
+    {
+        File.Delete(_fake.CachePath("ModOrganizer.v2.5.2.7z"));
+
+        var e = await Assert.ThrowsAnyAsync<Exception>(() => InstallAsync());
+
+        Assert.Contains("ModOrganizer.v2.5.2.7z", e.Message);
+        Assert.False(File.Exists(Path.Join(_fake.Gamma, "ModOrganizer.exe")));
+    }
 }

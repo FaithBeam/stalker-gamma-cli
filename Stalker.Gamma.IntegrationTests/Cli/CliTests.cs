@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Stalker.Gamma.Models;
-using Stalker.Gamma.ModOrganizer.DownloadModOrganizer;
 using Stalker.Gamma.Services;
 
 namespace Stalker.Gamma.IntegrationTests.Cli;
@@ -194,29 +193,24 @@ public class CliTests : IDisposable
     public async Task Failed_install_resumes_where_it_stopped()
     {
         await CreateProfileAsync();
-        // Mod Organizer is installed after every addon and repo, so all of them are done when it
-        // fails. A failure while they're still running cancels the rest, which leaves which of them
-        // finished up to timing.
-        var mo2Archive = _fake.CachePath($"ModOrganizer.{ModOrganizerRelease.Version}.7z");
-        var mo2ArchiveAside = Path.Join(_fake.Root, Path.GetFileName(mo2Archive));
-        File.Move(mo2Archive, mo2ArchiveAside);
+        // ModOrganizer.ini is written after every addon and repo is installed, so all of them are
+        // done when it fails. A failure while they're still running cancels the rest, which leaves
+        // which of them finished up to timing.
+        var mo2Ini = Path.Join(_fake.Gamma, "ModOrganizer.ini");
+        Directory.CreateDirectory(mo2Ini);
 
         var failed = await FullInstallAsync();
 
         Assert.Equal(1, failed.ExitCode);
         Assert.False(failed.Result.GetProperty("success").GetBoolean());
-        Assert.Contains(
-            Path.GetFileName(mo2Archive),
-            failed.Result.GetProperty("error").GetString()
-        );
+        Assert.Contains("ModOrganizer.ini", failed.Result.GetProperty("error").GetString());
         var resumePath = ResumeState.GetPath(_fake.Gamma);
         Assert.Contains("Complete\tSimple Addon | simple_addon.zip", File.ReadAllLines(resumePath));
-        Assert.False(File.Exists(Path.Join(_fake.Gamma, "ModOrganizer.exe")));
 
         // left in an addon that's already installed, so it's only kept if the addon is skipped
         var marker = _fake.ModFile("2- Simple Addon - Author A", "gamedata", "marker.txt");
         File.WriteAllText(marker, "");
-        File.Move(mo2ArchiveAside, mo2Archive);
+        Directory.Delete(mo2Ini);
 
         var resumed = await FullInstallAsync("--resume");
 

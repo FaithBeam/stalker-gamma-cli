@@ -257,7 +257,9 @@ public class GammaInstaller(
         gammaProgress.TotalMods =
             args.GroupedAddonRecords.Count
             + specialRepos.Length
-            + (args.AnomalyRecord is not null ? 1 : 0);
+            + (args.AnomalyRecord is not null ? 1 : 0)
+            // Mod Organizer
+            + 1;
 
         foreach (var separator in separators)
         {
@@ -273,6 +275,16 @@ public class GammaInstaller(
             args.CancellationToken,
             [
                 ct => ProcessAddonsAsync(mainBatchRecords, brokenAddons, args.Minimal, ct),
+                // it only replaces its own files in the GAMMA folder, which nothing else writes to
+                async ct =>
+                {
+                    await InstallModOrganizerAsync(args, ct);
+                    if (args.Minimal)
+                    {
+                        DownloadModOrganizerService.DeleteArchive(args.Cache);
+                    }
+                    gammaProgress.IncrementCompletedMods();
+                },
                 .. specialRepos.Select<IDownloadableRecord, Func<CancellationToken, Task>>(record =>
                     ct =>
                         DownloadSpecialRepoAsync(
@@ -310,12 +322,6 @@ public class GammaInstaller(
         if (args.PreserveMcmSettings)
         {
             await PreserveMcmSettings.WriteAxrOptionsAsync(args.CancellationToken);
-        }
-
-        await InstallModOrganizerAsync(args);
-        if (args.Minimal)
-        {
-            DownloadModOrganizerService.DeleteArchive(args.Cache);
         }
 
         await InstallModOrganizerGammaProfile.InstallAsync(
@@ -512,19 +518,22 @@ public class GammaInstaller(
         await record.ExpandFilesAsync(cancellationToken);
     }
 
-    protected virtual async Task InstallModOrganizerAsync(GammaInstallerArgs args)
+    protected virtual async Task InstallModOrganizerAsync(
+        GammaInstallerArgs args,
+        CancellationToken cancellationToken
+    )
     {
         await DownloadModOrganizerService.DownloadAsync(
             cachePath: args.Cache,
             extractPath: args.Gamma,
             version: args.Mo2Version!,
-            cancellationToken: args.CancellationToken
+            cancellationToken: cancellationToken
         );
         await DownloadModOrganizerService.ExtractAsync(
             version: args.Mo2Version!,
             cachePath: args.Cache,
             extractPath: args.Gamma,
-            cancellationToken: args.CancellationToken
+            cancellationToken: cancellationToken
         );
     }
 
