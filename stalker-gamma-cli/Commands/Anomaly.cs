@@ -117,7 +117,8 @@ public class AnomalyInstallCmd(
         );
 
     /// <summary>
-    /// Deletes the shader cache directory for the active Anomaly profile
+    /// Deletes Anomaly's shader cache (appdata/shaders_cache) for the active profile. Anomaly
+    /// rebuilds it the next time it starts.
     /// </summary>
     /// <param name="json">Write output as newline-delimited JSON for GUI wrappers</param>
     public Task<int> PurgeShaderCache(bool json = false) =>
@@ -126,25 +127,42 @@ public class AnomalyInstallCmd(
             "anomaly purge-shader-cache",
             json,
             () =>
-            {
-                PurgeShaderCache(ValidateActiveProfile.Validate(cliSettings.ActiveProfile));
-                return Task.FromResult<string?>(null);
-            }
+                Task.FromResult(
+                    PurgeShaderCache(ValidateActiveProfile.Validate(cliSettings.ActiveProfile))
+                )
         );
 
-    private void PurgeShaderCache(CliProfile profile)
+    /// <returns>An error, or null if it succeeded</returns>
+    private string? PurgeShaderCache(CliProfile profile)
     {
-        var anomalyAppDataShadersDir = Path.Join(profile.Anomaly, "appdata", "shaders_cache");
-        if (Directory.Exists(anomalyAppDataShadersDir))
+        if (!Directory.Exists(profile.Anomaly))
         {
-            DirUtils.NormalizePermissions(anomalyAppDataShadersDir);
-            Directory.Delete(anomalyAppDataShadersDir, true);
-            logger.Information("Shader cache deleted");
+            return JsonOutputUtility.LogError(
+                logger,
+                $"Anomaly directory {profile.Anomaly} not found"
+            );
         }
-        else
+
+        var shaderCache = ShaderCache.GetPath(profile.Anomaly);
+        try
         {
-            logger.Information("Shader cache not found");
+            if (!ShaderCache.Delete(profile.Anomaly))
+            {
+                logger.Information("No shader cache found at {Path}", shaderCache);
+                return null;
+            }
         }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            logger.Error("Couldn't delete {Path}: {ExceptionMessage}", shaderCache, e.Message);
+            return JsonOutputUtility.LogError(
+                logger,
+                "Couldn't delete the shader cache, close the game and try again"
+            );
+        }
+
+        logger.Information("Deleted shader cache {Path}", shaderCache);
+        return null;
     }
 
     /// <summary>
