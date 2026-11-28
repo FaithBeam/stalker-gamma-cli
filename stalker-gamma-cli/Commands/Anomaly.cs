@@ -1,5 +1,3 @@
-using System.IO.Enumeration;
-using System.Security.Cryptography;
 using ConsoleAppFramework;
 using Serilog;
 using stalker_gamma_cli.Models;
@@ -7,7 +5,8 @@ using stalker_gamma_cli.Services;
 using stalker_gamma_cli.Utilities;
 using Stalker.Gamma.Factories;
 using Stalker.Gamma.GammaInstallerServices;
-using Stalker.Gamma.Utilities;
+using Stalker.Gamma.GammaInstallerServices.SpecialRepos;
+using Stalker.Gamma.Services;
 
 namespace stalker_gamma_cli.Commands;
 
@@ -17,7 +16,6 @@ public class AnomalyInstallCmd(
     CliSettings cliSettings,
     GammaProgress gammaProgress,
     IDownloadableRecordFactory downloadableRecordFactory,
-    UtilitiesReady utilitiesReady,
     InstallCommandSupport support
 )
 {
@@ -67,13 +65,62 @@ public class AnomalyInstallCmd(
                 );
                 await anomalyInstaller.DownloadAsync(cancellationToken);
                 await anomalyInstaller.ExtractAsync(cancellationToken);
+                await RestoreGammaFilesAsync(
+                    profile,
+                    anomalyInstaller.ExtractedFiles,
+                    cancellationToken
+                );
                 logger.Information("Anomaly install complete");
             }
         );
     }
 
     /// <summary>
-    /// Verifies the integrity of Stalker Anomaly
+    /// Anomaly's archive has its own versions of files GAMMA replaces, such as its executables, so
+    /// reinstalling Anomaly over a GAMMA install would run GAMMA on them. GAMMA's are put back from
+    /// the Stalker_GAMMA repo at the installed commit.
+    /// </summary>
+    private async Task RestoreGammaFilesAsync(
+        CliProfile profile,
+        IReadOnlyList<string> extractedFiles,
+        CancellationToken cancellationToken
+    )
+    {
+        List<string>? restored;
+        try
+        {
+            restored = await StalkerGammaRepo.RestoreAnomalyPatchesAsync(
+                profile.Gamma,
+                profile.Anomaly,
+                profile.StalkerGammaRepoBranch,
+                extractedFiles,
+                cancellationToken
+            );
+        }
+        catch (Exception e)
+            when (e is GitUtilityException or IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException(
+                $"Anomaly was extracted, but GAMMA's files it replaced couldn't be put back. Run 'update apply' or 'full-install' to put them back: {e.Message}",
+                e
+            );
+        }
+
+        if (restored is { Count: > 0 })
+        {
+            logger.Information(
+                "Put back {Count} of GAMMA's files that Anomaly's archive replaced: {Files}",
+                restored.Count,
+                string.Join(", ", restored)
+            );
+        }
+    }
+
+    /// <summary>
+    /// Checks Anomaly's files against the MD5s in its tools/checksums.md5. Only Anomaly's own
+    /// files are listed there, not GAMMA's addons or anything in appdata. A file that GAMMA
+    /// replaces is reported as changed by GAMMA when it matches the installed Stalker_GAMMA repo,
+    /// and fsgame.ltx, which the game edits, as changed by the game.
     /// </summary>
     /// <param name="cancellationToken">
     /// A cancellation token that can be used to abort the operation.
@@ -85,75 +132,249 @@ public class AnomalyInstallCmd(
             logger,
             CheckCommand,
             json,
-            async () =>
-            {
-                ValidateDependencies.Validate(utilitiesReady);
-                var anomaly = ValidateActiveProfile.Validate(cliSettings.ActiveProfile).Anomaly;
-                if (!Directory.Exists(anomaly))
-                {
-                    throw new DirectoryNotFoundException($"Directory {anomaly} doesn't exist");
-                }
+            () =>
+                CheckAnomalyAsync(
+                    ValidateActiveProfile.Validate(cliSettings.ActiveProfile),
+                    json,
+                    cancellationToken
+                )
+        );
 
-                var anomalyToolsPath = Path.Join(anomaly, "tools");
-                if (!Directory.Exists(anomalyToolsPath))
+    /// <returns>An error, or null if every file is OK</returns>
+    private async Task<string?> CheckAnomalyAsync(
+        CliProfile profile,
+        bool json,
+        CancellationToken cancellationToken
+    )
+    {
+        var anomaly = profile.Anomaly;
+        if (!Directory.Exists(anomaly))
+        {
+            return JsonOutputUtility.LogError(logger, $"Anomaly directory {anomaly} not found");
+        }
+        var checksumsPath = AnomalyChecksumUtility.GetChecksumsPath(anomaly);
+        if (!File.Exists(checksumsPath))
+        {
+            return JsonOutputUtility.LogError(logger, $"Checksum file {checksumsPath} not found");
+        }
+
+        var (checksums, invalidLines) = await AnomalyChecksumUtility.ParseAsync(
+            anomaly,
+            checksumsPath,
+            cancellationToken
+        );
+        foreach (var line in invalidLines)
+        {
+            logger.Warning(
+                "Skipped line {Line} of {Path}, it isn't a checksum",
+                line,
+                checksumsPath
+            );
+        }
+        if (checksums.Count == 0)
+        {
+            return JsonOutputUtility.LogError(logger, $"{checksumsPath} has no checksums");
+        }
+
+        var padding = checksums.Max(x => x.RelativePath.Length) + 5;
+        var counts = new Dictionary<ChecksumStatus, int>();
+        var gammaPatches = GetGammaPatches(profile);
+        var results = AnomalyChecksumUtility.Check(checksums, gammaPatches, cancellationToken);
+        for (var i = 0; i < results.Count; i++)
+        {
+            var result = await results[i];
+            counts[result.Status] = counts.GetValueOrDefault(result.Status) + 1;
+            if (json)
+            {
+                JsonOutputUtility.WriteChecksum(
+                    result.Checksum.FullPath,
+                    result.Status,
+                    i + 1,
+                    results.Count
+                );
+                if (result.Error is not null)
                 {
-                    throw new DirectoryNotFoundException(
-                        $"Directory {anomalyToolsPath} doesn't exist"
+                    logger.Error(
+                        "Couldn't read {File}: {Error}",
+                        result.Checksum.FullPath,
+                        result.Error
                     );
                 }
-
-                var anomalyChecksumsPath = Path.Join(anomalyToolsPath, "checksums.md5");
-                if (!File.Exists(anomalyChecksumsPath))
-                {
-                    throw new FileNotFoundException($"File {anomalyChecksumsPath} doesn't exist");
-                }
-
-                var checksums = await GetChecksums(anomaly, anomalyChecksumsPath);
-                var actual = await GetActualHashes(cancellationToken, anomaly);
-                var longestPath = checksums.MaxBy(x => x.Path.Length).Path.Length + 5;
-                var failures = await ValidateChecksums(checksums, actual, longestPath, json);
-                return failures > 0 ? $"{failures} file(s) corrupt or missing" : null;
+                continue;
             }
+
+            var file = result.Checksum.RelativePath.PadRight(padding);
+            switch (result.Status)
+            {
+                case ChecksumStatus.Ok:
+                    logger.Information(InformationalCheck, file, "OK");
+                    break;
+                case ChecksumStatus.ChangedByGamma:
+                    logger.Information(InformationalCheck, file, "CHANGED BY GAMMA");
+                    break;
+                case ChecksumStatus.ChangedByGame:
+                    logger.Information(InformationalCheck, file, "CHANGED BY GAME");
+                    break;
+                case ChecksumStatus.Unreadable:
+                    logger.Error(InformationalCheck, file, $"UNREADABLE ({result.Error})");
+                    break;
+                default:
+                    logger.Error(
+                        InformationalCheck,
+                        file,
+                        result.Status == ChecksumStatus.Corrupt ? "CORRUPT" : "NOT FOUND"
+                    );
+                    break;
+            }
+        }
+
+        // files that don't match Anomaly's but aren't failures
+        var changed = string.Join(
+            ", ",
+            new[]
+            {
+                (ChecksumStatus.ChangedByGamma, "changed by GAMMA"),
+                (ChecksumStatus.ChangedByGame, "changed by the game"),
+            }
+                .Where(x => counts.GetValueOrDefault(x.Item1) > 0)
+                .Select(x => $"{counts[x.Item1]} {x.Item2}")
         );
+        var failures =
+            results.Count
+            - counts.GetValueOrDefault(ChecksumStatus.Ok)
+            - counts.GetValueOrDefault(ChecksumStatus.ChangedByGamma)
+            - counts.GetValueOrDefault(ChecksumStatus.ChangedByGame);
+        if (failures == 0)
+        {
+            logger.Information(
+                changed.Length > 0
+                    ? $"All {results.Count} files OK ({changed})"
+                    : $"All {results.Count} files OK"
+            );
+            return null;
+        }
+
+        // a repo that couldn't be read was already warned about
+        if (
+            gammaPatches is null
+            && counts.GetValueOrDefault(ChecksumStatus.Corrupt) > 0
+            && !Directory.Exists(StalkerGammaRepo.GetRepoPath(profile.Gamma))
+        )
+        {
+            logger.Warning(
+                "The {Repo} repo isn't at {Path}, so files GAMMA replaces can't be told apart from corrupt ones",
+                StalkerGammaRepo.RepoName,
+                StalkerGammaRepo.GetRepoPath(profile.Gamma)
+            );
+        }
+
+        var breakdown = string.Join(
+            ", ",
+            new[]
+            {
+                (ChecksumStatus.Corrupt, "corrupt"),
+                (ChecksumStatus.NotFound, "missing"),
+                (ChecksumStatus.Unreadable, "unreadable"),
+            }
+                .Where(x => counts.GetValueOrDefault(x.Item1) > 0)
+                .Select(x => $"{counts[x.Item1]} {x.Item2}")
+        );
+        var error = $"{failures} of {results.Count} file(s) failed: {breakdown}";
+        if (changed.Length > 0)
+        {
+            error += $" ({changed})";
+        }
+        if (counts.GetValueOrDefault(ChecksumStatus.Unreadable) > 0)
+        {
+            error += ". Close the game and try again";
+        }
+        return JsonOutputUtility.LogError(logger, error);
+    }
 
     /// <summary>
-    /// Deletes the shader cache directory for the active Anomaly profile
+    /// The files the installed Stalker_GAMMA repo puts in the Anomaly folder, or null when the repo
+    /// isn't there, e.g. after a minimal install, or can't be read
     /// </summary>
-    public Task<int> PurgeShaderCache() =>
-        JsonOutputUtility.RunAsync(
-            logger,
-            "anomaly purge-shader-cache",
-            json: false,
-            () =>
-            {
-                PurgeShaderCache(ValidateActiveProfile.Validate(cliSettings.ActiveProfile));
-                return Task.FromResult<string?>(null);
-            }
-        );
-
-    private void PurgeShaderCache(CliProfile profile)
+    private Dictionary<string, string>? GetGammaPatches(CliProfile profile)
     {
-        var anomalyAppDataShadersDir = Path.Join(profile.Anomaly, "appdata", "shaders_cache");
-        if (Directory.Exists(anomalyAppDataShadersDir))
+        try
         {
-            DirUtils.NormalizePermissions(anomalyAppDataShadersDir);
-            Directory.Delete(anomalyAppDataShadersDir, true);
-            logger.Information("Shader cache deleted");
+            return StalkerGammaRepo.GetInstalledAnomalyPatches(
+                profile.Gamma,
+                profile.StalkerGammaRepoBranch
+            );
         }
-        else
+        catch (GitUtilityException e)
         {
-            logger.Information("Shader cache not found");
+            logger.Warning(
+                "Couldn't read the {Repo} repo, so files GAMMA replaces can't be told apart from corrupt ones: {Error}",
+                StalkerGammaRepo.RepoName,
+                e.Message
+            );
+            return null;
         }
     }
 
     /// <summary>
-    /// Deletes all ReShade-related files from the Anomaly bin directory
+    /// Deletes Anomaly's shader cache (appdata/shaders_cache) for the active profile. Anomaly
+    /// rebuilds it the next time it starts.
     /// </summary>
-    public Task<int> DeleteReshade() =>
+    /// <param name="json">Write output as newline-delimited JSON for GUI wrappers</param>
+    public Task<int> PurgeShaderCache(bool json = false) =>
+        JsonOutputUtility.RunAsync(
+            logger,
+            "anomaly purge-shader-cache",
+            json,
+            () =>
+                Task.FromResult(
+                    PurgeShaderCache(ValidateActiveProfile.Validate(cliSettings.ActiveProfile))
+                )
+        );
+
+    /// <returns>An error, or null if it succeeded</returns>
+    private string? PurgeShaderCache(CliProfile profile)
+    {
+        if (!Directory.Exists(profile.Anomaly))
+        {
+            return JsonOutputUtility.LogError(
+                logger,
+                $"Anomaly directory {profile.Anomaly} not found"
+            );
+        }
+
+        var shaderCache = ShaderCache.GetPath(profile.Anomaly);
+        try
+        {
+            if (!ShaderCache.Delete(profile.Anomaly))
+            {
+                logger.Information("No shader cache found at {Path}", shaderCache);
+                return null;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            logger.Error("Couldn't delete {Path}: {ExceptionMessage}", shaderCache, e.Message);
+            return JsonOutputUtility.LogError(
+                logger,
+                "Couldn't delete the shader cache, close the game and try again"
+            );
+        }
+
+        logger.Information("Deleted shader cache {Path}", shaderCache);
+        return null;
+    }
+
+    /// <summary>
+    /// Deletes ReShade from the Anomaly bin directory: dxgi.dll, d3d9.dll, ReShade's
+    /// configs, presets and logs, and the reshade-shaders folder. Other dll wrappers with the same
+    /// names, such as DXVK, are deleted too.
+    /// </summary>
+    /// <param name="json">Write output as newline-delimited JSON for GUI wrappers</param>
+    public Task<int> DeleteReshade(bool json = false) =>
         JsonOutputUtility.RunAsync(
             logger,
             "anomaly delete-reshade",
-            json: false,
+            json,
             () =>
                 Task.FromResult(
                     DeleteReshade(ValidateActiveProfile.Validate(cliSettings.ActiveProfile))
@@ -164,134 +385,36 @@ public class AnomalyInstallCmd(
     private string? DeleteReshade(CliProfile profile)
     {
         var anomalyBinDir = Path.Join(profile.Anomaly, "bin");
-        List<string> reshadeFiles =
-        [
-            "d3d9.dll",
-            "dxgi.dll",
-            "dxgi.log",
-            "G.A.M.M.A.Reshade.ini",
-            "ReShade.ini",
-            "ReShade.log",
-        ];
-        if (Directory.Exists(anomalyBinDir))
+        if (!Directory.Exists(anomalyBinDir))
         {
-            var files = new DirectoryInfo(anomalyBinDir)
-                .EnumerateFiles()
-                .Where(x => reshadeFiles.Contains(x.Name, StringComparer.OrdinalIgnoreCase));
-            foreach (var fi in files)
-            {
-                fi.Delete();
-                logger.Information("Deleted {File}", fi.FullName);
-            }
-
-            var reshadeShadersDir = Path.Join(anomalyBinDir, "reshade-shaders");
-            if (Directory.Exists(reshadeShadersDir))
-            {
-                Directory.Delete(reshadeShadersDir, true);
-                logger.Information("Reshade shaders directory deleted");
-            }
-            logger.Information("Reshade files deleted");
-            return null;
-        }
-
-        return JsonOutputUtility.LogError(logger, "Anomaly bin directory not found");
-    }
-
-    /// <returns>The number of files that are corrupt or missing</returns>
-    private async Task<int> ValidateChecksums(
-        List<(string Md5, string Path)> checksums,
-        Dictionary<string, Task<string>> actual,
-        int longestPath,
-        bool json
-    )
-    {
-        var failures = 0;
-        for (var i = 0; i < checksums.Count; i++)
-        {
-            var checksum = checksums[i];
-            var status =
-                !actual.TryGetValue(checksum.Path, out var md5) ? ChecksumStatus.NotFound
-                : checksum.Md5 == await md5 ? ChecksumStatus.Ok
-                : ChecksumStatus.Corrupt;
-            if (status != ChecksumStatus.Ok)
-            {
-                failures++;
-            }
-
-            if (json)
-            {
-                JsonOutputUtility.WriteChecksum(checksum.Path, status, i + 1, checksums.Count);
-            }
-            else if (status == ChecksumStatus.Ok)
-            {
-                logger.Information(InformationalCheck, checksum.Path.PadRight(longestPath), "OK");
-            }
-            else
-            {
-                logger.Error(
-                    InformationalCheck,
-                    checksum.Path.PadRight(longestPath),
-                    status == ChecksumStatus.Corrupt ? "CORRUPT" : "NOT FOUND"
-                );
-            }
-        }
-        return failures;
-    }
-
-    private static async Task<Dictionary<string, Task<string>>> GetActualHashes(
-        CancellationToken cancellationToken,
-        string anomaly
-    )
-    {
-        var actual = await new FileSystemEnumerable<FileSystemInfo>(
-            anomaly,
-            transform: (ref entry) => entry.ToFileSystemInfo(),
-            new EnumerationOptions { RecurseSubdirectories = true }
-        )
-            .Where(x => !x.Attributes.HasFlag(FileAttributes.Directory))
-            .ToAsyncEnumerable()
-            .Select(x => x.FullName)
-            .ToDictionaryAsync(
-                x => x,
-                async x =>
-                    await HashUtils.HashFile(
-                        x,
-                        HashAlgorithmName.MD5,
-                        cancellationToken: cancellationToken
-                    ),
-                cancellationToken: cancellationToken
+            return JsonOutputUtility.LogError(
+                logger,
+                $"Anomaly bin directory {anomalyBinDir} not found"
             );
-        return actual;
-    }
+        }
 
-    private static async Task<List<(string Md5, string Path)>> GetChecksums(
-        string anomaly,
-        string anomalyChecksumsPath
-    ) =>
-        (await File.ReadAllTextAsync(anomalyChecksumsPath))
-            .Split(
-                Environment.NewLine,
-                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
-            )
-            .Select(line =>
-            {
-                var split = line.Split(
-                    ' ',
-                    2,
-                    StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
-                );
-                return (
-                    split[0],
-                    Path.GetFullPath(
-                        Path.Join(
-                            split[1]
-                                .Replace("*", $"{anomaly}{Path.DirectorySeparatorChar}")
-                                .Replace('\\', Path.DirectorySeparatorChar)
-                        )
-                    )
-                );
-            })
-            .ToList();
+        var result = ReshadeFiles.Delete(anomalyBinDir);
+        foreach (var path in result.Deleted)
+        {
+            logger.Information("Deleted {Path}", path);
+        }
+        foreach (var (path, error) in result.Failed)
+        {
+            logger.Error("Couldn't delete {Path}: {ExceptionMessage}", path, error.Message);
+        }
+
+        if (result.Failed.Count > 0)
+        {
+            return JsonOutputUtility.LogError(
+                logger,
+                $"Couldn't delete {result.Failed.Count} ReShade file(s), close the game and Mod Organizer and try again"
+            );
+        }
+        logger.Information(
+            result.Deleted.Count == 0 ? "No ReShade files found" : "ReShade files deleted"
+        );
+        return null;
+    }
 
     private const string InstallCommand = "anomaly install";
     private const string CheckCommand = "anomaly check";

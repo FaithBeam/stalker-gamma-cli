@@ -12,41 +12,143 @@ public class StalkerGammaRepo(
     string anomalyDir,
     string url,
     string branch,
-    GitService gitService
+    SpecialRepoDownloader specialRepoDownloader
 ) : IStalkerGammaRepo
 {
-    public string Name { get; } = "Stalker_GAMMA";
+    public const string RepoName = "Stalker_GAMMA";
+
+    /// <summary>
+    /// The folder in the repo whose files are moved into the Anomaly folder
+    /// </summary>
+    public const string AnomalyPatchesFolder = "G.A.M.M.A/modpack_patches";
+
+    /// <summary>
+    /// The bare git repo in the downloads folder, which a minimal install deletes
+    /// </summary>
+    public static string GetRepoPath(string gammaDir) =>
+        Path.Join(gammaDir, "downloads", $"{RepoName}.git");
+
+    /// <summary>
+    /// The git blob ids of the files the installed commit put in the Anomaly folder, keyed by
+    /// their path inside it with / separators, ignoring case
+    /// </summary>
+    /// <returns>The blob ids, or null when the repo or its installed commit isn't there</returns>
+    /// <exception cref="GitUtilityException">The repo couldn't be read</exception>
+    public static Dictionary<string, string>? GetInstalledAnomalyPatches(
+        string gammaDir,
+        string branch
+    )
+    {
+        var repoPath = GetRepoPath(gammaDir);
+        return Directory.Exists(repoPath)
+            ? GitService.GetBlobIds(
+                repoPath,
+                UpdateSpecialRepoRecord.GetInstalledCommit(repoPath, branch),
+                AnomalyPatchesFolder
+            )
+            : null;
+    }
+
+    /// <summary>
+    /// Puts back the installed commit's versions of files in the Anomaly folder that were
+    /// overwritten, e.g. by reinstalling Anomaly, which replaces GAMMA's executables with its own.
+    /// Only the overwritten files are put back, so GAMMA's files the user changes since, such as
+    /// appdata/user.ltx, are left alone.
+    /// </summary>
+    /// <param name="gammaDir"></param>
+    /// <param name="anomalyDir"></param>
+    /// <param name="branch"></param>
+    /// <param name="overwrittenFiles">The files that were overwritten, by their path inside the Anomaly folder with / separators</param>
+    /// <param name="ct"></param>
+    /// <returns>The files put back, or null when the repo or its installed commit isn't there</returns>
+    /// <exception cref="GitUtilityException">The repo couldn't be read</exception>
+    public static async Task<List<string>?> RestoreAnomalyPatchesAsync(
+        string gammaDir,
+        string anomalyDir,
+        string branch,
+        IEnumerable<string> overwrittenFiles,
+        CancellationToken ct = default
+    )
+    {
+        var repoPath = GetRepoPath(gammaDir);
+        if (!Directory.Exists(repoPath))
+        {
+            return null;
+        }
+        var commit = UpdateSpecialRepoRecord.GetInstalledCommit(repoPath, branch);
+        if (GitService.GetBlobIds(repoPath, commit, AnomalyPatchesFolder) is not { } patches)
+        {
+            return null;
+        }
+        var restore = overwrittenFiles
+            .Where(patches.ContainsKey)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (restore.Count == 0)
+        {
+            return [];
+        }
+
+        // on the same drive, so the files are moved instead of copied
+        var tempDir = Path.Join(anomalyDir, $".{RepoName}.restoring");
+        var prefix = $"{AnomalyPatchesFolder}/";
+        try
+        {
+            DeleteDirectory(tempDir);
+            await GitService.ExtractAsync(
+                repoPath,
+                tempDir,
+                // a sha is looked up as is
+                branch: commit,
+                includePath: path =>
+                    ISpecialRepo.NormalizeRepoPath(path) is var normalized
+                    && normalized.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                    && restore.Contains(normalized[prefix.Length..]),
+                ct: ct
+            );
+            DirUtils.CopyDirectory(
+                Path.Join(tempDir, AnomalyPatchesFolder),
+                anomalyDir,
+                moveFile: true,
+                cancellationToken: ct
+            );
+        }
+        finally
+        {
+            DeleteDirectory(tempDir);
+        }
+        return restore.Order(StringComparer.OrdinalIgnoreCase).ToList();
+
+        static void DeleteDirectory(string dir)
+        {
+            if (Directory.Exists(dir))
+            {
+                DirUtils.NormalizePermissions(dir);
+                Directory.Delete(dir, true);
+            }
+        }
+    }
+
+    public string Name { get; } = RepoName;
     protected string Url = url;
     public string Branch { get; } = branch;
     public string ArchiveName { get; } = "";
-    public string DownloadPath => Path.Join(gammaDir, "downloads", $"{Name}.git");
+    public string DownloadPath => GetRepoPath(gammaDir);
     public string TempDir => Path.Join(gammaDir, "downloads", Name);
     private string GammaModsDir => Path.Join(gammaDir, "mods");
     private string AnomalyDir => anomalyDir;
     private readonly GammaProgress _gammaProgress = gammaProgress;
 
-    public virtual Task DownloadAsync(CancellationToken cancellationToken = default)
+    public virtual async Task DownloadAsync(CancellationToken cancellationToken = default)
     {
         try
         {
-            if (Directory.Exists(DownloadPath))
-            {
-                gitService.FetchGitRepo(
-                    DownloadPath,
-                    ct: cancellationToken,
-                    onProgress: pct => OnProgress(GammaProgressType.Download, pct)
-                );
-            }
-            else
-            {
-                gitService.CloneGitRepo(
-                    DownloadPath,
-                    Url,
-                    onProgress: pct => OnProgress(GammaProgressType.Download, pct),
-                    ct: cancellationToken,
-                    bare: true
-                );
-            }
+            await specialRepoDownloader.DownloadAsync(
+                Name,
+                DownloadPath,
+                Url,
+                OnProgress,
+                cancellationToken
+            );
             Downloaded = true;
         }
         catch (Exception e) when (!cancellationToken.IsCancellationRequested)
@@ -64,7 +166,6 @@ public class StalkerGammaRepo(
                 e
             );
         }
-        return Task.CompletedTask;
     }
 
     public async Task ExpandFilesAsync(
@@ -165,7 +266,7 @@ public class StalkerGammaRepo(
             Directory.Delete(TempDir, true);
         }
 
-        _gammaProgress.IncrementCompletedMods();
+        _gammaProgress.IncrementCompletedMods(Name);
         return Task.CompletedTask;
     }
 

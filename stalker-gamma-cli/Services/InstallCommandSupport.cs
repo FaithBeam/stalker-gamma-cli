@@ -49,7 +49,8 @@ public class InstallCommandSupport(
         string? stalkerGammaServerUrl = null,
         bool useAnomalyMirror = false,
         bool addFoldersToWinDefenderExclusion = false,
-        bool enableLongPaths = false
+        bool enableLongPaths = false,
+        bool useGitRepoMirror = false
     )
     {
         stalkerGammaSettings.DownloadThreads = downloadThreads ?? profile.DownloadThreads;
@@ -67,6 +68,7 @@ public class InstallCommandSupport(
         // ModDB requests only go through the server when this is set
         stalkerGammaSettings.StalkerGammaServerUrl = stalkerGammaServerUrl;
         stalkerGammaSettings.UseAnomalyMirror = useAnomalyMirror;
+        stalkerGammaSettings.UseGitRepoMirror = useGitRepoMirror;
 
         if (OperatingSystem.IsWindows())
         {

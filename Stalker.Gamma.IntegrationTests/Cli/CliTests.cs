@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Stalker.Gamma.Models;
-using Stalker.Gamma.ModOrganizer.DownloadModOrganizer;
 using Stalker.Gamma.Services;
 
 namespace Stalker.Gamma.IntegrationTests.Cli;
@@ -160,7 +159,8 @@ public class CliTests : IDisposable
         // the lists come from the archive
         Assert.Equal(FakeGamma.ModListText, File.ReadAllText(ModList));
         // GUI wrappers show progress and warnings from the JSON
-        Assert.NotEmpty(result.MessagesOfType("progress"));
+        var progress = result.MessagesOfType("progress").ToList();
+        Assert.NotEmpty(progress);
         var warnings = result
             .MessagesOfType("log")
             .Where(x => x.GetProperty("level").GetString() == "Warning")
@@ -168,9 +168,59 @@ public class CliTests : IDisposable
             .ToList();
         Assert.Contains(warnings, w => w.StartsWith("Metadata Addon was not installed"));
         Assert.Contains(warnings, w => w.StartsWith("Missing Addon was not installed"));
+        // the last one counts every record that completed, including the last, which is all of
+        // them but the addons that weren't installed
+        Assert.Equal(
+            progress[^1].GetProperty("total").GetInt32()
+                - warnings.Count(w => w.Contains(" was not installed")),
+            progress[^1].GetProperty("complete").GetInt32()
+        );
         // a finished install leaves nothing to resume
         Assert.False(File.Exists(ResumeState.GetPath(_fake.Gamma)));
         Assert.NotEmpty(Directory.EnumerateFiles(Path.Join(_cli.AppData, "logs")));
+    }
+
+    [SevenZipFact]
+    public async Task Anomaly_install_over_gamma_puts_back_gammas_files_it_replaced()
+    {
+        await CreateProfileAsync();
+        AssertSucceeded(await FullInstallAsync());
+        var alsoft = Path.Join(_fake.Anomaly, "bin", "alsoft.ini");
+        Assert.Equal("gamma alsoft", File.ReadAllText(alsoft));
+        // a file GAMMA put there that the user changed, which Anomaly's archive doesn't have
+        var patch = Path.Join(_fake.Anomaly, "gamedata", "configs", "patch.ltx");
+        File.WriteAllText(patch, "changed by the user");
+        // the fixture's archive isn't the real one, so it's passed off as one that was already
+        // verified: the stamp has the real archive's MD5 and this file's size and modified time
+        var archive = new FileInfo(Path.Join(_fake.Cache, "Anomaly-1.5.3-Full.2.7z"));
+        File.WriteAllText(
+            $"{archive.FullName}.verified",
+            $"d6bce51a4e6d98f9610ef0aa967ba964 {archive.Length} {archive.LastWriteTimeUtc.Ticks}"
+        );
+
+        var result = await _cli.RunAsync("anomaly", "install", "--json");
+
+        AssertSucceeded(result);
+        // it wasn't hashed again, or downloaded since its MD5 isn't the real one
+        Assert.DoesNotContain(
+            result.MessagesOfType("progress"),
+            x => x.GetProperty("operation").GetString() is "CheckMd5" or "Download"
+        );
+        Assert.True(archive.Exists);
+        // extracting it put Anomaly's back first
+        Assert.Contains(
+            result.MessagesOfType("log"),
+            x =>
+                x.GetProperty("message").GetString()
+                == "Put back 1 of GAMMA's files that Anomaly's archive replaced: bin/alsoft.ini"
+        );
+        Assert.Equal("gamma alsoft", File.ReadAllText(alsoft));
+        Assert.Equal("changed by the user", File.ReadAllText(patch));
+        Assert.Equal(
+            "anomaly exe",
+            File.ReadAllText(Path.Join(_fake.Anomaly, "bin", "AnomalyDX11.exe"))
+        );
+        Assert.Empty(Directory.EnumerateDirectories(_fake.Anomaly, ".Stalker_GAMMA*"));
     }
 
     [SevenZipFact]
@@ -194,29 +244,24 @@ public class CliTests : IDisposable
     public async Task Failed_install_resumes_where_it_stopped()
     {
         await CreateProfileAsync();
-        // Mod Organizer is installed after every addon and repo, so all of them are done when it
-        // fails. A failure while they're still running cancels the rest, which leaves which of them
-        // finished up to timing.
-        var mo2Archive = _fake.CachePath($"ModOrganizer.{ModOrganizerRelease.Version}.7z");
-        var mo2ArchiveAside = Path.Join(_fake.Root, Path.GetFileName(mo2Archive));
-        File.Move(mo2Archive, mo2ArchiveAside);
+        // ModOrganizer.ini is written after every addon and repo is installed, so all of them are
+        // done when it fails. A failure while they're still running cancels the rest, which leaves
+        // which of them finished up to timing.
+        var mo2Ini = Path.Join(_fake.Gamma, "ModOrganizer.ini");
+        Directory.CreateDirectory(mo2Ini);
 
         var failed = await FullInstallAsync();
 
         Assert.Equal(1, failed.ExitCode);
         Assert.False(failed.Result.GetProperty("success").GetBoolean());
-        Assert.Contains(
-            Path.GetFileName(mo2Archive),
-            failed.Result.GetProperty("error").GetString()
-        );
+        Assert.Contains("ModOrganizer.ini", failed.Result.GetProperty("error").GetString());
         var resumePath = ResumeState.GetPath(_fake.Gamma);
         Assert.Contains("Complete\tSimple Addon | simple_addon.zip", File.ReadAllLines(resumePath));
-        Assert.False(File.Exists(Path.Join(_fake.Gamma, "ModOrganizer.exe")));
 
         // left in an addon that's already installed, so it's only kept if the addon is skipped
         var marker = _fake.ModFile("2- Simple Addon - Author A", "gamedata", "marker.txt");
         File.WriteAllText(marker, "");
-        File.Move(mo2ArchiveAside, mo2Archive);
+        Directory.Delete(mo2Ini);
 
         var resumed = await FullInstallAsync("--resume");
 

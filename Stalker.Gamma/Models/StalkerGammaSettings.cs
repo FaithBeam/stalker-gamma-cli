@@ -31,4 +31,16 @@ public class StalkerGammaSettings
     /// Download Anomaly from <see cref="AnomalyMirrorUrl"/> first and fall back to ModDB if it fails.
     /// </summary>
     public bool UseAnomalyMirror { get; set; }
+
+    /// <summary>
+    /// Where a tar of each GAMMA repo is hosted, as <c>{name}.git.tar</c>. Downloading one and
+    /// fetching what's changed since is much faster than cloning the repo from GitHub.
+    /// </summary>
+    public string GitRepoMirrorUrl { get; set; } = "https://files.faith-beam.com/gitrepos";
+
+    /// <summary>
+    /// Get a GAMMA repo that isn't in the downloads folder yet from its tar on
+    /// <see cref="GitRepoMirrorUrl"/> first, and clone it from GitHub if that fails.
+    /// </summary>
+    public bool UseGitRepoMirror { get; set; }
 }

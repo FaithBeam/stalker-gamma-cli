@@ -178,7 +178,10 @@ public class UpdateCmds(
             {
                 continue;
             }
-            var installedSha = GetInstalledCommit(repoDir.Path, repoDir.Branch);
+            var installedSha = UpdateSpecialRepoRecord.GetInstalledCommit(
+                repoDir.Path,
+                repoDir.Branch
+            );
             localRepoModPackMakerRecs.Add(RepoRecord(repoDir.Name, repoDir.DlLink, installedSha));
             remoteRepoModPackMakerRecs.Add(RepoRecord(repoDir.Name, repoDir.DlLink, remoteSha));
         }
@@ -259,21 +262,6 @@ public class UpdateCmds(
         return null;
     }
 
-    /// <summary>
-    /// The commit whose files are installed: the one update apply last extracted, or else the
-    /// one the configured branch is at, which is what full-install extracted
-    /// </summary>
-    private static string GetInstalledCommit(string repoPath, string branch)
-    {
-        var appliedCommitPath = UpdateSpecialRepoRecord.GetAppliedCommitPath(repoPath);
-        var appliedCommit = File.Exists(appliedCommitPath)
-            ? File.ReadAllText(appliedCommitPath).Trim()
-            : null;
-        return string.IsNullOrWhiteSpace(appliedCommit)
-            ? GitService.GetCommitSha(repoPath, branch)
-            : appliedCommit;
-    }
-
     private static bool TryGetGithubOwnerAndRepo(string url, out string owner, out string repo)
     {
         owner = repo = "";
@@ -309,6 +297,7 @@ public class UpdateCmds(
     /// <param name="preserveUserSettings">Preserve user settings (user.ltx)</param>
     /// <param name="preserveMcmSettings">Preserve MCM settings</param>
     /// <param name="stalkerGammaServerUrl">URL to the experimental stalker gamma cli server when connecting to moddb for addons</param>
+    /// <param name="useGitRepoMirror">Get the GAMMA git repos that aren't in the cache yet from the faith-beam.com mirror first, which is much faster than cloning them from GitHub, and clone them if it fails</param>
     /// <param name="downloadThreads">Override downloadThreads defined in your profile</param>
     /// <param name="addFoldersToWinDefenderExclusion">(Windows) Add the anomaly, gamma, and cache folders to the Windows Defender Exclusion list</param>
     /// <param name="enableLongPaths">(Windows) Enable long paths</param>
@@ -322,6 +311,7 @@ public class UpdateCmds(
         bool preserveUserSettings = false,
         bool preserveMcmSettings = false,
         string? stalkerGammaServerUrl = null,
+        bool useGitRepoMirror = false,
         [Range(CliProfile.MinDownloadThreads, CliProfile.MaxDownloadThreads)]
             int? downloadThreads = null,
         bool addFoldersToWinDefenderExclusion = false,
@@ -351,7 +341,8 @@ public class UpdateCmds(
                     downloadThreads,
                     stalkerGammaServerUrl,
                     addFoldersToWinDefenderExclusion: addFoldersToWinDefenderExclusion,
-                    enableLongPaths: enableLongPaths
+                    enableLongPaths: enableLongPaths,
+                    useGitRepoMirror: useGitRepoMirror
                 );
                 gamma = profile.Gamma;
 

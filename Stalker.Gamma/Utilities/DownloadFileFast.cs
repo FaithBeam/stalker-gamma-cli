@@ -22,6 +22,12 @@ public static class DownloadFileFast
     /// that died without being closed fails like any other error instead of hanging forever.
     /// Defaults to <see cref="DefaultStallTimeout"/>.
     /// </param>
+    /// <param name="resumeIfUnchanged">
+    /// Without <paramref name="expectedMd5"/>, keep the partial file of an interrupted download and
+    /// continue it next time, as long as the server's ETag or Last-Modified shows it's still the
+    /// same file. They're saved next to the partial file, and checked on the server's response
+    /// itself since some servers ignore If-Range. A changed or unknown file starts over.
+    /// </param>
     public static async Task DownloadAsync(
         HttpClient hc,
         string url,
@@ -30,7 +36,8 @@ public static class DownloadFileFast
         CancellationToken cancellationToken = default,
         bool resume = false,
         string? expectedMd5 = null,
-        TimeSpan? stallTimeout = null
+        TimeSpan? stallTimeout = null,
+        bool resumeIfUnchanged = false
     )
     {
         var readTimeout = stallTimeout ?? DefaultStallTimeout;
@@ -44,6 +51,7 @@ public static class DownloadFileFast
                 resume,
                 computeMd5: expectedMd5 is not null,
                 readTimeout,
+                validatorPath: null,
                 cancellationToken
             );
             ThrowIfMd5Mismatch(url, downloadPath, expectedMd5, md5);
@@ -51,9 +59,12 @@ public static class DownloadFileFast
         }
 
         // without a hash a partial file from an older version of the archive can't be told apart
-        // from one of this version, so it's only continued when the hash can catch it
-        var resumePartial = expectedMd5 is not null;
-        var partialPath = $"{downloadPath}.part";
+        // from one of this version, so it's only continued when the hash or the server's
+        // validator can catch it
+        var partialPath = GetPartialPath(downloadPath);
+        var validatorPath =
+            resumeIfUnchanged && expectedMd5 is null ? GetValidatorPath(downloadPath) : null;
+        var resumePartial = expectedMd5 is not null || validatorPath is not null;
         try
         {
             var md5 = await DownloadToAsync(
@@ -64,17 +75,37 @@ public static class DownloadFileFast
                 resumePartial,
                 computeMd5: expectedMd5 is not null,
                 readTimeout,
+                validatorPath,
                 cancellationToken
             );
             ThrowIfMd5Mismatch(url, partialPath, expectedMd5, md5);
             File.Move(partialPath, downloadPath, overwrite: true);
+            if (validatorPath is not null)
+            {
+                TryDelete(validatorPath);
+            }
         }
         catch (Exception e) when (!resumePartial || e is DownloadFileFastMd5MismatchException)
         {
-            TryDelete(partialPath);
+            DeletePartial(downloadPath);
             throw;
         }
     }
+
+    /// <summary>
+    /// Deletes what an interrupted download of <paramref name="downloadPath"/> kept to continue
+    /// from, e.g. when the file is no longer needed
+    /// </summary>
+    public static void DeletePartial(string downloadPath)
+    {
+        TryDelete(GetPartialPath(downloadPath));
+        TryDelete(GetValidatorPath(downloadPath));
+    }
+
+    private static string GetPartialPath(string downloadPath) => $"{downloadPath}.part";
+
+    private static string GetValidatorPath(string downloadPath) =>
+        $"{GetPartialPath(downloadPath)}.validator";
 
     /// <summary>
     /// Matches the stall timeout of the requests made with curl
@@ -126,6 +157,7 @@ public static class DownloadFileFast
         bool resume,
         bool computeMd5,
         TimeSpan readTimeout,
+        string? validatorPath,
         CancellationToken cancellationToken
     )
     {
@@ -135,16 +167,38 @@ public static class DownloadFileFast
         {
             var existingBytes =
                 resume && File.Exists(downloadPath) ? new FileInfo(downloadPath).Length : 0;
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            if (existingBytes > 0)
+            var savedValidator = validatorPath is null ? null : HttpValidator.Read(validatorPath);
+            // without the validator there's no telling which file the partial file is from
+            if (validatorPath is not null && savedValidator is null)
             {
-                request.Headers.Range = new RangeHeaderValue(existingBytes, null);
+                existingBytes = 0;
             }
-            using var response = await hc.SendAsync(
-                request,
-                HttpCompletionOption.ResponseHeadersRead,
+
+            var firstResponse = await SendAsync(
+                hc,
+                url,
+                existingBytes,
+                savedValidator,
                 cancellationToken
             );
+            // a 206 must continue the same file where the partial file ends, or the bytes would be
+            // appended to a different file. A 416 can't show it's the same file either, since the
+            // partial file may be a whole older version. A 200 is the whole current file, and an
+            // error fails as usual, keeping the partial file
+            if (
+                savedValidator is not null
+                && existingBytes > 0
+                && firstResponse.StatusCode
+                    is HttpStatusCode.PartialContent
+                        or HttpStatusCode.RequestedRangeNotSatisfiable
+                && !savedValidator.Continues(firstResponse, existingBytes)
+            )
+            {
+                firstResponse.Dispose();
+                existingBytes = 0;
+                firstResponse = await SendAsync(hc, url, 0, null, cancellationToken);
+            }
+            using var response = firstResponse;
 
             // nothing exists past the bytes already downloaded, so the file is complete
             if (
@@ -166,6 +220,20 @@ public static class DownloadFileFast
             // a server that ignores the range sends the whole file with 200 instead of 206
             var append = response.StatusCode == HttpStatusCode.PartialContent;
             var offset = append ? existingBytes : 0;
+
+            // saved before the file so the partial file is never kept without the validator that
+            // tells which file it's from
+            if (validatorPath is not null && !append)
+            {
+                if (HttpValidator.From(response) is { } validator)
+                {
+                    validator.Write(validatorPath);
+                }
+                else
+                {
+                    TryDelete(validatorPath);
+                }
+            }
 
             using var md5 = computeMd5 ? IncrementalHash.CreateHash(HashAlgorithmName.MD5) : null;
             if (md5 is not null && append)
@@ -217,6 +285,112 @@ public static class DownloadFileFast
                 """,
                 e
             );
+        }
+    }
+
+    private static async Task<HttpResponseMessage> SendAsync(
+        HttpClient hc,
+        string url,
+        long existingBytes,
+        HttpValidator? validator,
+        CancellationToken cancellationToken
+    )
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        if (existingBytes > 0)
+        {
+            request.Headers.Range = new RangeHeaderValue(existingBytes, null);
+            // a server that honors it sends the whole file when it changed
+            request.Headers.IfRange = validator?.IfRange;
+        }
+        return await hc.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken
+        );
+    }
+
+    /// <summary>
+    /// Identifies which version of a file the server sent: its strong ETag, or else its
+    /// Last-Modified. A weak ETag doesn't promise the same bytes, so it isn't used.
+    /// </summary>
+    private sealed record HttpValidator(string? ETag, DateTimeOffset? LastModified)
+    {
+        private const string ETagPrefix = "ETag: ";
+        private const string LastModifiedPrefix = "Last-Modified: ";
+
+        public static HttpValidator? From(HttpResponseMessage response)
+        {
+            var eTag = response.Headers.ETag is { IsWeak: false } tag ? tag.Tag : null;
+            var lastModified = response.Content.Headers.LastModified;
+            return eTag is null && lastModified is null ? null : new(eTag, lastModified);
+        }
+
+        public RangeConditionHeaderValue IfRange =>
+            ETag is not null
+                ? new RangeConditionHeaderValue(new EntityTagHeaderValue(ETag))
+                : new RangeConditionHeaderValue(LastModified!.Value);
+
+        /// <summary>
+        /// Whether a response is the rest of this file, starting where the partial file ends
+        /// </summary>
+        public bool Continues(HttpResponseMessage response, long existingBytes) =>
+            response.StatusCode == HttpStatusCode.PartialContent
+            && response.Content.Headers.ContentRange?.From == existingBytes
+            && From(response) is { } current
+            && (
+                ETag is not null
+                    ? current.ETag == ETag
+                    : current.LastModified is not null && current.LastModified == LastModified
+            );
+
+        public void Write(string path) =>
+            File.WriteAllLines(
+                path,
+                [
+                    .. ETag is null ? Array.Empty<string>() : [ETagPrefix + ETag],
+                    .. LastModified is null
+                        ? Array.Empty<string>()
+                        : [LastModifiedPrefix + LastModified.Value.ToString("R")],
+                ]
+            );
+
+        /// <returns>The saved validator, or null if there's none or it can't be read</returns>
+        public static HttpValidator? Read(string path)
+        {
+            try
+            {
+                if (!File.Exists(path))
+                {
+                    return null;
+                }
+                string? eTag = null;
+                DateTimeOffset? lastModified = null;
+                foreach (var line in File.ReadAllLines(path))
+                {
+                    if (line.StartsWith(ETagPrefix, StringComparison.Ordinal))
+                    {
+                        eTag = line[ETagPrefix.Length..];
+                    }
+                    else if (
+                        line.StartsWith(LastModifiedPrefix, StringComparison.Ordinal)
+                        && DateTimeOffset.TryParse(
+                            line[LastModifiedPrefix.Length..],
+                            System.Globalization.CultureInfo.InvariantCulture,
+                            System.Globalization.DateTimeStyles.AssumeUniversal,
+                            out var parsed
+                        )
+                    )
+                    {
+                        lastModified = parsed;
+                    }
+                }
+                return eTag is null && lastModified is null ? null : new(eTag, lastModified);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
         }
     }
 

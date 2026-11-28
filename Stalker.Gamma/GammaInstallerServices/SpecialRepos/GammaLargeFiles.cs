@@ -11,7 +11,7 @@ public class GammaLargeFilesRepo(
     string gammaDir,
     string url,
     string branch,
-    GitService gitService
+    SpecialRepoDownloader specialRepoDownloader
 ) : IGammaLargeFilesRepo
 {
     public string Name { get; } = "gamma_large_files_v2";
@@ -23,32 +23,13 @@ public class GammaLargeFilesRepo(
     public string Branch { get; } = branch;
     private readonly GammaProgress _gammaProgress = gammaProgress;
     private readonly string _gammaDir = gammaDir;
-    private readonly GitService _gitService = gitService;
     private string DestinationDir => Path.Join(_gammaDir, "mods");
 
-    public virtual Task DownloadAsync(CancellationToken ct = default)
+    public virtual async Task DownloadAsync(CancellationToken ct = default)
     {
         try
         {
-            if (Directory.Exists(DownloadPath))
-            {
-                _gitService.FetchGitRepo(
-                    DownloadPath,
-                    ct: ct,
-                    onProgress: pct => OnProgress(GammaProgressType.Download, pct)
-                );
-            }
-            else
-            {
-                _gitService.CloneGitRepo(
-                    DownloadPath,
-                    Url,
-                    onProgress: pct => OnProgress(GammaProgressType.Download, pct),
-                    ct: ct,
-                    bare: true
-                );
-            }
-
+            await specialRepoDownloader.DownloadAsync(Name, DownloadPath, Url, OnProgress, ct);
             Downloaded = true;
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
@@ -65,7 +46,6 @@ public class GammaLargeFilesRepo(
                 e
             );
         }
-        return Task.CompletedTask;
     }
 
     public async Task ExpandFilesAsync(
@@ -124,7 +104,7 @@ public class GammaLargeFilesRepo(
             Directory.Delete(TempDir, true);
         }
 
-        _gammaProgress.IncrementCompletedMods();
+        _gammaProgress.IncrementCompletedMods(Name);
         return Task.CompletedTask;
     }
 

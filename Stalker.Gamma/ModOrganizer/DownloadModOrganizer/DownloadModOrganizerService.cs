@@ -91,24 +91,78 @@ public class DownloadModOrganizerService(
             }
         }
 
-        await archiveService.ExtractAsync(
-            mo2ArchivePath,
-            extractPath,
-            pct =>
-                gammaProgress.OnProgressChanged(
-                    new GammaProgress.GammaInstallProgressEventArgs
-                    {
-                        Name = "ModOrganizer",
-                        ProgressType = GammaProgressType.Extract,
-                        Progress = pct,
-                        Url = dlUrl,
-                        ArchiveName = Path.GetFileName(mo2ArchivePath),
-                        DownloadPath = cachePath,
-                        ExtractPath = mo2ArchivePath,
-                    }
-                ),
-            ct: cancellationToken
-        );
+        // extracted beside the install and then moved into it, because extracting fixes the
+        // permissions of everything in the folder it extracts to, and the addons are being
+        // installed into the same folder at the same time
+        var stagingPath = Path.Join(extractPath, StagingFolderName);
+        DeleteDirectory(stagingPath);
+        try
+        {
+            await archiveService.ExtractAsync(
+                mo2ArchivePath,
+                stagingPath,
+                pct =>
+                    gammaProgress.OnProgressChanged(
+                        new GammaProgress.GammaInstallProgressEventArgs
+                        {
+                            Name = ProgressName,
+                            ProgressType = GammaProgressType.Extract,
+                            Progress = pct,
+                            Url = dlUrl,
+                            ArchiveName = Path.GetFileName(mo2ArchivePath),
+                            DownloadPath = cachePath,
+                            ExtractPath = mo2ArchivePath,
+                        }
+                    ),
+                ct: cancellationToken
+            );
+            MoveInto(stagingPath, extractPath);
+        }
+        finally
+        {
+            DeleteDirectory(stagingPath);
+        }
+    }
+
+    internal const string StagingFolderName = ".ModOrganizer.extracting";
+
+    /// <summary>
+    /// The name Mod Organizer's progress events have
+    /// </summary>
+    internal const string ProgressName = "ModOrganizer";
+
+    /// <summary>
+    /// Moves the contents of <paramref name="source"/> into <paramref name="destination"/>,
+    /// replacing files that exist and merging folders that exist
+    /// </summary>
+    internal static void MoveInto(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var file in Directory.EnumerateFiles(source))
+        {
+            File.Move(file, Path.Join(destination, Path.GetFileName(file)), overwrite: true);
+        }
+        foreach (var dir in Directory.EnumerateDirectories(source))
+        {
+            var target = Path.Join(destination, Path.GetFileName(dir));
+            if (Directory.Exists(target))
+            {
+                MoveInto(dir, target);
+            }
+            else
+            {
+                Directory.Move(dir, target);
+            }
+        }
+    }
+
+    private static void DeleteDirectory(string path)
+    {
+        if (Directory.Exists(path))
+        {
+            DirUtils.NormalizePermissions(path);
+            Directory.Delete(path, true);
+        }
     }
 
     public async Task DownloadAsync(
@@ -158,7 +212,7 @@ public class DownloadModOrganizerService(
                                 gammaProgress.OnProgressChanged(
                                     new GammaProgress.GammaInstallProgressEventArgs
                                     {
-                                        Name = "ModOrganizer",
+                                        Name = ProgressName,
                                         ProgressType = GammaProgressType.CheckMd5,
                                         Progress = pct,
                                         Url = dlUrl,
@@ -179,7 +233,7 @@ public class DownloadModOrganizerService(
                                 gammaProgress.OnProgressChanged(
                                     new GammaProgress.GammaInstallProgressEventArgs
                                     {
-                                        Name = "ModOrganizer",
+                                        Name = ProgressName,
                                         ProgressType = GammaProgressType.Download,
                                         Progress = p.Percent,
                                         BytesDownloaded = p.BytesRead,
@@ -204,7 +258,7 @@ public class DownloadModOrganizerService(
                                 gammaProgress.OnProgressChanged(
                                     new GammaProgress.GammaInstallProgressEventArgs
                                     {
-                                        Name = "ModOrganizer",
+                                        Name = ProgressName,
                                         ProgressType = GammaProgressType.CheckMd5,
                                         Progress = pct,
                                         Url = dlUrl,
@@ -225,7 +279,7 @@ public class DownloadModOrganizerService(
                                 gammaProgress.OnProgressChanged(
                                     new GammaProgress.GammaInstallProgressEventArgs
                                     {
-                                        Name = "ModOrganizer",
+                                        Name = ProgressName,
                                         ProgressType = GammaProgressType.Download,
                                         Progress = p.Percent,
                                         BytesDownloaded = p.BytesRead,
@@ -252,7 +306,7 @@ public class DownloadModOrganizerService(
                     gammaProgress.OnProgressChanged(
                         new GammaProgress.GammaInstallProgressEventArgs
                         {
-                            Name = "ModOrganizer",
+                            Name = ProgressName,
                             ProgressType = GammaProgressType.Download,
                             Progress = p.Percent,
                             BytesDownloaded = p.BytesRead,

@@ -21,7 +21,7 @@ public class SkippedRecord(GammaProgress gammaProgress, IDownloadableRecord reco
     public Task ExtractAsync(CancellationToken cancellationToken)
     {
         OnProgress(GammaProgressType.Skipped, 1);
-        _gammaProgress.IncrementCompletedMods();
+        _gammaProgress.IncrementCompletedMods(Name);
         return Task.CompletedTask;
     }
 

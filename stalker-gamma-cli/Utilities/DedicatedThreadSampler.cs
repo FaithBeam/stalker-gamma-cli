@@ -111,6 +111,7 @@ public static class DedicatedThreadSamplerExtensions
 /// Holds the most recently posted value for each key and hands them to a callback at a fixed
 /// interval from its own thread. Values posted between ticks are dropped except for the latest
 /// one per key, and nothing is written for a key on a tick where no new value arrived for it.
+/// The latest values posted since the last tick are written when it's disposed.
 /// </summary>
 public sealed class DedicatedThreadSampler<T, TKey> : IDisposable
     where TKey : notnull
@@ -158,27 +159,35 @@ public sealed class DedicatedThreadSampler<T, TKey> : IDisposable
     {
         while (!_stop.Wait(_interval))
         {
-            Dictionary<TKey, T> batch;
-            lock (_gate)
-            {
-                if (_pending.Count == 0)
-                {
-                    continue;
-                }
-
-                batch = _pending;
-                _pending = _spare;
-            }
-
-            // in the order each key first reported since the last tick
-            foreach (var value in batch.Values)
-            {
-                _onNext(value);
-            }
-
-            batch.Clear();
-            _spare = batch;
+            Flush();
         }
+        // what was posted since the last tick, e.g. the last addon completing right before the
+        // install finishes, would otherwise never be written
+        Flush();
+    }
+
+    private void Flush()
+    {
+        Dictionary<TKey, T> batch;
+        lock (_gate)
+        {
+            if (_pending.Count == 0)
+            {
+                return;
+            }
+
+            batch = _pending;
+            _pending = _spare;
+        }
+
+        // in the order each key first reported since the last tick
+        foreach (var value in batch.Values)
+        {
+            _onNext(value);
+        }
+
+        batch.Clear();
+        _spare = batch;
     }
 
     public void Dispose()

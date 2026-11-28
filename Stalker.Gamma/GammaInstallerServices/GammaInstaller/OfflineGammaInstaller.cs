@@ -56,12 +56,15 @@ public class OfflineGammaInstaller(
     /// <summary>
     /// Mod Organizer's archive is already in the cache
     /// </summary>
-    protected override async Task InstallModOrganizerAsync(GammaInstallerArgs args) =>
+    protected override async Task InstallModOrganizerAsync(
+        GammaInstallerArgs args,
+        CancellationToken cancellationToken
+    ) =>
         await DownloadModOrganizerService.ExtractAsync(
             version: args.Mo2Version!,
             cachePath: args.Cache,
             extractPath: args.Gamma,
-            cancellationToken: args.CancellationToken
+            cancellationToken: cancellationToken
         );
 
     /// <summary>

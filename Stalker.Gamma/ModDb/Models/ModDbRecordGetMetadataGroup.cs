@@ -30,7 +30,7 @@ public class ModDbRecordGetMetadataGroup(
 
             await modDbRecord.ExtractAsync(cancellationToken);
         }
-        _gammaProgress.IncrementCompletedMods();
+        _gammaProgress.IncrementCompletedMods(Name);
     }
 
     public bool Downloaded => _modDbRecords.Any(x => x.Downloaded);

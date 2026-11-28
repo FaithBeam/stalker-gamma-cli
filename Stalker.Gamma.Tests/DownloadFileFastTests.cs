@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using Stalker.Gamma.Utilities;
 
@@ -325,6 +326,245 @@ public class DownloadFileFastTests : IDisposable
                 stallTimeout: TimeSpan.FromMinutes(5)
             )
         );
+    }
+
+    private const string ETag = "\"v1\"";
+
+    /// <summary>
+    /// Drops the connection after 5 bytes of a 200 with <paramref name="eTag"/>, leaving a partial file
+    /// </summary>
+    private async Task InterruptFirstDownloadAsync(
+        string? eTag = ETag,
+        DateTimeOffset? lastModified = null
+    )
+    {
+        using var hc = FakeServer.Respond(_ =>
+            Response(
+                HttpStatusCode.OK,
+                new FailingStream(Content[..5]),
+                Content.Length,
+                eTag,
+                lastModified
+            )
+        );
+        await Assert.ThrowsAsync<DownloadFileFastException>(() =>
+            DownloadFileFast.DownloadAsync(hc, Url, Destination, resumeIfUnchanged: true)
+        );
+    }
+
+    [Fact]
+    public async Task Interrupted_download_continues_when_the_file_is_unchanged()
+    {
+        await InterruptFirstDownloadAsync();
+        Assert.Equal(5, new FileInfo($"{Destination}.part").Length);
+        Assert.True(File.Exists($"{Destination}.part.validator"));
+        HttpRequestMessage? sent = null;
+        using var hc = FakeServer.Respond(request =>
+        {
+            sent = request;
+            return Response(
+                HttpStatusCode.PartialContent,
+                new MemoryStream(Content[5..]),
+                Content.Length - 5,
+                ETag,
+                range: (5, Content.Length - 1, Content.Length)
+            );
+        });
+
+        await DownloadFileFast.DownloadAsync(hc, Url, Destination, resumeIfUnchanged: true);
+
+        Assert.Equal(5, sent!.Headers.Range!.Ranges.Single().From);
+        Assert.Equal(ETag, sent.Headers.IfRange!.EntityTag!.Tag);
+        Assert.Equal(Content, await File.ReadAllBytesAsync(Destination));
+        Assert.False(File.Exists($"{Destination}.part"));
+        Assert.False(File.Exists($"{Destination}.part.validator"));
+    }
+
+    [Fact]
+    public async Task Interrupted_download_continues_by_last_modified_without_an_etag()
+    {
+        var lastModified = new DateTimeOffset(2026, 10, 29, 10, 18, 21, TimeSpan.Zero);
+        await InterruptFirstDownloadAsync(eTag: null, lastModified: lastModified);
+        using var hc = FakeServer.Respond(_ =>
+            Response(
+                HttpStatusCode.PartialContent,
+                new MemoryStream(Content[5..]),
+                Content.Length - 5,
+                eTag: null,
+                lastModified,
+                range: (5, Content.Length - 1, Content.Length)
+            )
+        );
+
+        await DownloadFileFast.DownloadAsync(hc, Url, Destination, resumeIfUnchanged: true);
+
+        Assert.Equal(Content, await File.ReadAllBytesAsync(Destination));
+    }
+
+    [Fact]
+    public async Task Cancelled_download_keeps_its_partial_file_to_continue()
+    {
+        using var hc = FakeServer.Respond(_ =>
+            Response(HttpStatusCode.OK, new StallingStream(Content[..5]), Content.Length, ETag)
+        );
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            DownloadFileFast.DownloadAsync(
+                hc,
+                Url,
+                Destination,
+                cancellationToken: cts.Token,
+                resumeIfUnchanged: true
+            )
+        );
+
+        Assert.Equal(5, new FileInfo($"{Destination}.part").Length);
+        Assert.True(File.Exists($"{Destination}.part.validator"));
+    }
+
+    [Fact]
+    public async Task Changed_file_starts_over_when_the_server_ignores_if_range()
+    {
+        await InterruptFirstDownloadAsync();
+        var changed = Encoding.UTF8.GetBytes("a newer version of the file");
+        List<HttpRequestMessage> sent = [];
+        using var hc = FakeServer.Respond(request =>
+        {
+            sent.Add(request);
+            // the rest of the new version, as if it were the same file
+            return request.Headers.Range is not null
+                ? Response(
+                    HttpStatusCode.PartialContent,
+                    new MemoryStream(changed[5..]),
+                    changed.Length - 5,
+                    "\"v2\"",
+                    range: (5, changed.Length - 1, changed.Length)
+                )
+                : Response(HttpStatusCode.OK, new MemoryStream(changed), changed.Length, "\"v2\"");
+        });
+
+        await DownloadFileFast.DownloadAsync(hc, Url, Destination, resumeIfUnchanged: true);
+
+        Assert.Equal(2, sent.Count);
+        Assert.Null(sent[1].Headers.Range);
+        Assert.Equal(changed, await File.ReadAllBytesAsync(Destination));
+    }
+
+    [Fact]
+    public async Task Changed_file_sent_whole_by_the_server_replaces_the_partial_file()
+    {
+        await InterruptFirstDownloadAsync();
+        var changed = Encoding.UTF8.GetBytes("a newer version of the file");
+        using var hc = FakeServer.Respond(_ =>
+            Response(HttpStatusCode.OK, new MemoryStream(changed), changed.Length, "\"v2\"")
+        );
+
+        await DownloadFileFast.DownloadAsync(hc, Url, Destination, resumeIfUnchanged: true);
+
+        Assert.Equal(changed, await File.ReadAllBytesAsync(Destination));
+    }
+
+    [Fact]
+    public async Task Range_that_starts_elsewhere_starts_over()
+    {
+        await InterruptFirstDownloadAsync();
+        List<HttpRequestMessage> sent = [];
+        using var hc = FakeServer.Respond(request =>
+        {
+            sent.Add(request);
+            return request.Headers.Range is not null
+                ? Response(
+                    HttpStatusCode.PartialContent,
+                    new MemoryStream(Content[3..]),
+                    Content.Length - 3,
+                    ETag,
+                    range: (3, Content.Length - 1, Content.Length)
+                )
+                : Response(HttpStatusCode.OK, new MemoryStream(Content), Content.Length, ETag);
+        });
+
+        await DownloadFileFast.DownloadAsync(hc, Url, Destination, resumeIfUnchanged: true);
+
+        Assert.Equal(2, sent.Count);
+        Assert.Equal(Content, await File.ReadAllBytesAsync(Destination));
+    }
+
+    [Fact]
+    public async Task Range_not_satisfiable_starts_over()
+    {
+        await InterruptFirstDownloadAsync();
+        List<HttpRequestMessage> sent = [];
+        using var hc = FakeServer.Respond(request =>
+        {
+            sent.Add(request);
+            return request.Headers.Range is not null
+                ? new HttpResponseMessage(HttpStatusCode.RequestedRangeNotSatisfiable)
+                : Response(HttpStatusCode.OK, new MemoryStream(Content), Content.Length, ETag);
+        });
+
+        await DownloadFileFast.DownloadAsync(hc, Url, Destination, resumeIfUnchanged: true);
+
+        Assert.Equal(2, sent.Count);
+        Assert.Equal(Content, await File.ReadAllBytesAsync(Destination));
+    }
+
+    [Fact]
+    public async Task Partial_file_without_a_validator_starts_over()
+    {
+        // the server sent neither an ETag nor a Last-Modified
+        await InterruptFirstDownloadAsync(eTag: null);
+        HttpRequestMessage? sent = null;
+        using var hc = FakeServer.Respond(request =>
+        {
+            sent = request;
+            return Response(HttpStatusCode.OK, new MemoryStream(Content), Content.Length, ETag);
+        });
+
+        await DownloadFileFast.DownloadAsync(hc, Url, Destination, resumeIfUnchanged: true);
+
+        Assert.Null(sent!.Headers.Range);
+        Assert.Equal(Content, await File.ReadAllBytesAsync(Destination));
+    }
+
+    [Fact]
+    public async Task Server_error_keeps_the_partial_file()
+    {
+        await InterruptFirstDownloadAsync();
+        using var hc = FakeServer.Respond(_ => new HttpResponseMessage(
+            HttpStatusCode.ServiceUnavailable
+        ));
+
+        await Assert.ThrowsAsync<DownloadFileFastException>(() =>
+            DownloadFileFast.DownloadAsync(hc, Url, Destination, resumeIfUnchanged: true)
+        );
+
+        Assert.Equal(5, new FileInfo($"{Destination}.part").Length);
+        Assert.True(File.Exists($"{Destination}.part.validator"));
+    }
+
+    private static HttpResponseMessage Response(
+        HttpStatusCode status,
+        Stream content,
+        long length,
+        string? eTag,
+        DateTimeOffset? lastModified = null,
+        (long From, long To, long Total)? range = null
+    )
+    {
+        var body = new StreamContent(content);
+        body.Headers.ContentLength = length;
+        body.Headers.LastModified = lastModified;
+        if (range is { } r)
+        {
+            body.Headers.ContentRange = new ContentRangeHeaderValue(r.From, r.To, r.Total);
+        }
+        var response = new HttpResponseMessage(status) { Content = body };
+        if (eTag is not null)
+        {
+            response.Headers.ETag = new EntityTagHeaderValue(eTag);
+        }
+        return response;
     }
 
     private static class FakeServer

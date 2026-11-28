@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.Serialization;
 
 namespace Stalker.Gamma.GammaInstallerServices;
@@ -47,15 +48,35 @@ public static class GammaProgressExtensions
 public class GammaProgress : IGammaProgress
 {
     private int _completedMods;
+    private readonly ConcurrentDictionary<string, GammaInstallProgressEventArgs> _lastProgress =
+        new();
+    private GammaInstallProgressEventArgs? _latestProgress;
 
     public int TotalMods { get; set; }
 
-    internal void IncrementCompletedMods() => Interlocked.Increment(ref _completedMods);
+    /// <summary>
+    /// Counts a record as complete and raises its last progress event again with the new count.
+    /// Its own events are raised before it's counted, so otherwise the count it completes would
+    /// only show with the next event, and the last record's never would.
+    /// </summary>
+    /// <param name="name">The record's name, as its progress events have it. A record that raised
+    /// none, e.g. one skipped on resume, raises the latest event of any record again instead.</param>
+    internal void IncrementCompletedMods(string name)
+    {
+        Interlocked.Increment(ref _completedMods);
+        if ((_lastProgress.TryGetValue(name, out var last) ? last : _latestProgress) is { } e)
+        {
+            // a copy, since whoever got the original may change its counts
+            OnProgressChanged((GammaInstallProgressEventArgs)e.Copy());
+        }
+    }
 
     internal void Reset()
     {
         _completedMods = 0;
         TotalMods = 0;
+        _lastProgress.Clear();
+        _latestProgress = null;
     }
 
     public event EventHandler<GammaInstallProgressEventArgs>? ProgressChanged;
@@ -65,6 +86,8 @@ public class GammaProgress : IGammaProgress
 
     internal void OnProgressChanged(GammaInstallProgressEventArgs e)
     {
+        _lastProgress[e.Name] = e;
+        _latestProgress = e;
         e.Complete = _completedMods;
         e.Total = TotalMods;
         ProgressChanged?.Invoke(this, e);
@@ -108,6 +131,8 @@ public class GammaProgress : IGammaProgress
         public required string ExtractPath { get; init; }
         public int Complete { get; set; }
         public int Total { get; set; }
+
+        internal object Copy() => MemberwiseClone();
 
         public bool Equals(GammaInstallProgressEventArgs? other)
         {

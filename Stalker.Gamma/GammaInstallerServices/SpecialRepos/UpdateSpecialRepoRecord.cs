@@ -41,6 +41,22 @@ public class UpdateSpecialRepoRecord(ISpecialRepo specialRepo, IReadOnlySet<stri
     public static string GetAppliedCommitPath(string repoPath) =>
         Path.ChangeExtension(repoPath, ".applied-commit");
 
+    /// <summary>
+    /// The commit whose files are installed: the one update apply last extracted, or else the
+    /// one the configured branch is at, which is what full-install extracted
+    /// </summary>
+    /// <exception cref="GitUtilityException">The branch isn't in the repo</exception>
+    public static string GetInstalledCommit(string repoPath, string branch)
+    {
+        var appliedCommitPath = GetAppliedCommitPath(repoPath);
+        var appliedCommit = File.Exists(appliedCommitPath)
+            ? File.ReadAllText(appliedCommitPath).Trim()
+            : null;
+        return string.IsNullOrWhiteSpace(appliedCommit)
+            ? GitService.GetCommitSha(repoPath, branch)
+            : appliedCommit;
+    }
+
     public async Task DownloadAsync(CancellationToken cancellationToken)
     {
         // installs from before the applied commit was tracked: the commit before fetching is the one that was last applied

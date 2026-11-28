@@ -28,7 +28,7 @@ public class SkipExtractWhenNotDownloadedRecord(
         }
         else
         {
-            gammaProgress.IncrementCompletedMods();
+            gammaProgress.IncrementCompletedMods(Name);
             gammaProgress.OnProgressChanged(
                 new GammaProgress.GammaInstallProgressEventArgs
                 {
