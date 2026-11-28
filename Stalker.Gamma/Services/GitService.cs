@@ -325,6 +325,64 @@ public partial class GitService
     }
 
     /// <summary>
+    /// The blob ids of the files under a folder in a commit, which are what <c>git hash-object</c>
+    /// prints for them, keyed by their path inside the folder with / separators, ignoring case
+    /// </summary>
+    /// <returns>The blob ids, empty when the folder isn't in the commit, or null when the commit isn't in the repo</returns>
+    public static Dictionary<string, string>? GetBlobIds(
+        string pathToRepo,
+        string sha,
+        string folder
+    )
+    {
+        try
+        {
+            using var repo = new Repository(pathToRepo);
+            if (repo.Lookup<Commit>(sha) is not { } commit)
+            {
+                return null;
+            }
+
+            var ids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (commit[folder]?.Target is Tree tree)
+            {
+                CollectBlobIds(tree, "", ids);
+            }
+            return ids;
+        }
+        catch (Exception e)
+        {
+            throw new GitUtilityException(
+                $"""
+                Error getting blob ids
+                Path to repo: {pathToRepo}
+                Sha: {sha}
+                Folder: {folder}
+                Exception Message: {e.Message}
+                """,
+                e
+            );
+        }
+    }
+
+    // TreeEntry.Path uses the OS's separator, so the path is built from the names instead
+    private static void CollectBlobIds(Tree tree, string prefix, Dictionary<string, string> ids)
+    {
+        foreach (var entry in tree)
+        {
+            switch (entry.Target)
+            {
+                case Blob blob:
+                    ids[prefix + entry.Name] = blob.Sha;
+                    break;
+                case Tree subTree:
+                    CollectBlobIds(subTree, $"{prefix}{entry.Name}/", ids);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
     /// The repo relative paths of every file in a commit
     /// </summary>
     public static List<string> GetFilePaths(string pathToRepo, string sha)

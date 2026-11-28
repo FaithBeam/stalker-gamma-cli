@@ -1,9 +1,3 @@
-using Serilog;
-using Serilog.Core;
-using Serilog.Events;
-using stalker_gamma_cli.Commands;
-using stalker_gamma_cli.Models;
-
 namespace stalker_gamma_cli.Tests;
 
 public sealed class PurgeShaderCacheTests : IDisposable
@@ -13,7 +7,6 @@ public sealed class PurgeShaderCacheTests : IDisposable
         "stalker-gamma-cli-tests",
         Guid.NewGuid().ToString("N")
     );
-    private readonly List<string> _errors = [];
 
     public void Dispose()
     {
@@ -23,15 +16,9 @@ public sealed class PurgeShaderCacheTests : IDisposable
         }
     }
 
-    private AnomalyInstallCmd Cmd() =>
-        new(
-            new LoggerConfiguration().WriteTo.Sink(new ErrorSink(_errors)).CreateLogger(),
-            new CliSettings { Profiles = [new CliProfile { Active = true, Anomaly = _anomaly }] },
-            null!,
-            null!,
-            null!,
-            null!
-        );
+    private readonly AnomalyCmdTestHelper _helper;
+
+    public PurgeShaderCacheTests() => _helper = new AnomalyCmdTestHelper(_anomaly);
 
     private string WriteShader()
     {
@@ -46,7 +33,7 @@ public sealed class PurgeShaderCacheTests : IDisposable
     {
         WriteShader();
 
-        Assert.Equal(0, await Cmd().PurgeShaderCache());
+        Assert.Equal(0, await _helper.Create().PurgeShaderCache());
 
         Assert.False(Directory.Exists(Path.Join(_anomaly, "appdata", "shaders_cache")));
     }
@@ -56,15 +43,15 @@ public sealed class PurgeShaderCacheTests : IDisposable
     {
         Directory.CreateDirectory(_anomaly);
 
-        Assert.Equal(0, await Cmd().PurgeShaderCache());
-        Assert.Empty(_errors);
+        Assert.Equal(0, await _helper.Create().PurgeShaderCache());
+        Assert.Empty(_helper.Errors);
     }
 
     [Fact]
     public async Task Fails_when_anomaly_is_missing()
     {
-        Assert.Equal(1, await Cmd().PurgeShaderCache());
-        Assert.Contains(_errors, x => x.Contains("not found"));
+        Assert.Equal(1, await _helper.Create().PurgeShaderCache());
+        Assert.Contains(_helper.Errors, x => x.Contains("not found"));
     }
 
     [Fact]
@@ -88,7 +75,7 @@ public sealed class PurgeShaderCacheTests : IDisposable
         int exitCode;
         try
         {
-            exitCode = await Cmd().PurgeShaderCache();
+            exitCode = await _helper.Create().PurgeShaderCache();
         }
         finally
         {
@@ -103,17 +90,6 @@ public sealed class PurgeShaderCacheTests : IDisposable
         }
 
         Assert.Equal(1, exitCode);
-        Assert.Contains(_errors, x => x.Contains("close the game"));
-    }
-
-    private sealed class ErrorSink(List<string> errors) : ILogEventSink
-    {
-        public void Emit(LogEvent logEvent)
-        {
-            if (logEvent.Level >= LogEventLevel.Error)
-            {
-                errors.Add(logEvent.RenderMessage());
-            }
-        }
+        Assert.Contains(_helper.Errors, x => x.Contains("close the game"));
     }
 }

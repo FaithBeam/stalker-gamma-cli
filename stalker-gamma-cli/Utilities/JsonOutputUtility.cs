@@ -350,6 +350,21 @@ public enum ChecksumStatus
     Ok,
     Corrupt,
     NotFound,
+
+    /// <summary>
+    /// The file exists but couldn't be read, e.g. because the running game has it open
+    /// </summary>
+    Unreadable,
+
+    /// <summary>
+    /// The file isn't Anomaly's but the one the installed Stalker_GAMMA repo replaces it with
+    /// </summary>
+    ChangedByGamma,
+
+    /// <summary>
+    /// The file is one the game edits when it runs, so it's expected not to match
+    /// </summary>
+    ChangedByGame,
 }
 
 public class JsonChecksumMessage

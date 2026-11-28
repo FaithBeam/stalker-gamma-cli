@@ -15,11 +15,45 @@ public class StalkerGammaRepo(
     SpecialRepoDownloader specialRepoDownloader
 ) : IStalkerGammaRepo
 {
-    public string Name { get; } = "Stalker_GAMMA";
+    public const string RepoName = "Stalker_GAMMA";
+
+    /// <summary>
+    /// The folder in the repo whose files are moved into the Anomaly folder
+    /// </summary>
+    public const string AnomalyPatchesFolder = "G.A.M.M.A/modpack_patches";
+
+    /// <summary>
+    /// The bare git repo in the downloads folder, which a minimal install deletes
+    /// </summary>
+    public static string GetRepoPath(string gammaDir) =>
+        Path.Join(gammaDir, "downloads", $"{RepoName}.git");
+
+    /// <summary>
+    /// The git blob ids of the files the installed commit put in the Anomaly folder, keyed by
+    /// their path inside it with / separators, ignoring case
+    /// </summary>
+    /// <returns>The blob ids, or null when the repo or its installed commit isn't there</returns>
+    /// <exception cref="GitUtilityException">The repo couldn't be read</exception>
+    public static Dictionary<string, string>? GetInstalledAnomalyPatches(
+        string gammaDir,
+        string branch
+    )
+    {
+        var repoPath = GetRepoPath(gammaDir);
+        return Directory.Exists(repoPath)
+            ? GitService.GetBlobIds(
+                repoPath,
+                UpdateSpecialRepoRecord.GetInstalledCommit(repoPath, branch),
+                AnomalyPatchesFolder
+            )
+            : null;
+    }
+
+    public string Name { get; } = RepoName;
     protected string Url = url;
     public string Branch { get; } = branch;
     public string ArchiveName { get; } = "";
-    public string DownloadPath => Path.Join(gammaDir, "downloads", $"{Name}.git");
+    public string DownloadPath => GetRepoPath(gammaDir);
     public string TempDir => Path.Join(gammaDir, "downloads", Name);
     private string GammaModsDir => Path.Join(gammaDir, "mods");
     private string AnomalyDir => anomalyDir;
