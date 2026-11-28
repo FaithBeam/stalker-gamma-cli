@@ -65,9 +65,55 @@ public class AnomalyInstallCmd(
                 );
                 await anomalyInstaller.DownloadAsync(cancellationToken);
                 await anomalyInstaller.ExtractAsync(cancellationToken);
+                await RestoreGammaFilesAsync(
+                    profile,
+                    anomalyInstaller.ExtractedFiles,
+                    cancellationToken
+                );
                 logger.Information("Anomaly install complete");
             }
         );
+    }
+
+    /// <summary>
+    /// Anomaly's archive has its own versions of files GAMMA replaces, such as its executables, so
+    /// reinstalling Anomaly over a GAMMA install would run GAMMA on them. GAMMA's are put back from
+    /// the Stalker_GAMMA repo at the installed commit.
+    /// </summary>
+    private async Task RestoreGammaFilesAsync(
+        CliProfile profile,
+        IReadOnlyList<string> extractedFiles,
+        CancellationToken cancellationToken
+    )
+    {
+        List<string>? restored;
+        try
+        {
+            restored = await StalkerGammaRepo.RestoreAnomalyPatchesAsync(
+                profile.Gamma,
+                profile.Anomaly,
+                profile.StalkerGammaRepoBranch,
+                extractedFiles,
+                cancellationToken
+            );
+        }
+        catch (Exception e)
+            when (e is GitUtilityException or IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException(
+                $"Anomaly was extracted, but GAMMA's files it replaced couldn't be put back. Run 'update apply' or 'full-install' to put them back: {e.Message}",
+                e
+            );
+        }
+
+        if (restored is { Count: > 0 })
+        {
+            logger.Information(
+                "Put back {Count} of GAMMA's files that Anomaly's archive replaced: {Files}",
+                restored.Count,
+                string.Join(", ", restored)
+            );
+        }
     }
 
     /// <summary>

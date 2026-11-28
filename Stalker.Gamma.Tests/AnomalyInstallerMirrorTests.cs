@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using Stalker.Gamma.GammaInstallerServices;
+using Stalker.Gamma.Utilities;
 
 namespace Stalker.Gamma.Tests;
 
@@ -18,6 +19,7 @@ public class AnomalyInstallerMirrorTests : IDisposable
 
     private readonly TempDir _dir = new();
     private readonly List<HttpRequestMessage> _requests = [];
+    private readonly List<Exception> _failures = [];
 
     private string DownloadPath => _dir.Join("anomaly.7z");
     private string PartialPath => $"{DownloadPath}.part";
@@ -34,6 +36,7 @@ public class AnomalyInstallerMirrorTests : IDisposable
         Assert.Single(_requests);
         Assert.Equal(Content, await File.ReadAllBytesAsync(DownloadPath));
         Assert.False(File.Exists(PartialPath));
+        Assert.Empty(_failures);
     }
 
     [Fact]
@@ -55,6 +58,8 @@ public class AnomalyInstallerMirrorTests : IDisposable
         Assert.Single(_requests);
         Assert.False(File.Exists(DownloadPath));
         Assert.False(File.Exists(PartialPath));
+        // so the warning can say why ModDB is used instead
+        Assert.IsType<DownloadFileFastMd5MismatchException>(Assert.Single(_failures));
     }
 
     [Fact]
@@ -95,6 +100,7 @@ public class AnomalyInstallerMirrorTests : IDisposable
 
         Assert.Equal(Attempts, _requests.Count);
         Assert.False(File.Exists(PartialPath));
+        Assert.Single(_failures);
     }
 
     [Fact]
@@ -108,6 +114,8 @@ public class AnomalyInstallerMirrorTests : IDisposable
         );
 
         Assert.Equal(5, new FileInfo(PartialPath).Length);
+        // cancelling isn't a failure to warn about
+        Assert.Empty(_failures);
     }
 
     private Task<bool> DownloadAsync(
@@ -123,6 +131,7 @@ public class AnomalyInstallerMirrorTests : IDisposable
             md5,
             _ => { },
             Attempts,
+            _failures.Add,
             cancellationToken
         );
 

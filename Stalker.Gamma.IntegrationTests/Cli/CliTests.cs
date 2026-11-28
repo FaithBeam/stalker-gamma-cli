@@ -173,6 +173,49 @@ public class CliTests : IDisposable
     }
 
     [SevenZipFact]
+    public async Task Anomaly_install_over_gamma_puts_back_gammas_files_it_replaced()
+    {
+        await CreateProfileAsync();
+        AssertSucceeded(await FullInstallAsync());
+        var alsoft = Path.Join(_fake.Anomaly, "bin", "alsoft.ini");
+        Assert.Equal("gamma alsoft", File.ReadAllText(alsoft));
+        // a file GAMMA put there that the user changed, which Anomaly's archive doesn't have
+        var patch = Path.Join(_fake.Anomaly, "gamedata", "configs", "patch.ltx");
+        File.WriteAllText(patch, "changed by the user");
+        // the fixture's archive isn't the real one, so it's passed off as one that was already
+        // verified: the stamp has the real archive's MD5 and this file's size and modified time
+        var archive = new FileInfo(Path.Join(_fake.Cache, "Anomaly-1.5.3-Full.2.7z"));
+        File.WriteAllText(
+            $"{archive.FullName}.verified",
+            $"d6bce51a4e6d98f9610ef0aa967ba964 {archive.Length} {archive.LastWriteTimeUtc.Ticks}"
+        );
+
+        var result = await _cli.RunAsync("anomaly", "install", "--json");
+
+        AssertSucceeded(result);
+        // it wasn't hashed again, or downloaded since its MD5 isn't the real one
+        Assert.DoesNotContain(
+            result.MessagesOfType("progress"),
+            x => x.GetProperty("operation").GetString() is "CheckMd5" or "Download"
+        );
+        Assert.True(archive.Exists);
+        // extracting it put Anomaly's back first
+        Assert.Contains(
+            result.MessagesOfType("log"),
+            x =>
+                x.GetProperty("message").GetString()
+                == "Put back 1 of GAMMA's files that Anomaly's archive replaced: bin/alsoft.ini"
+        );
+        Assert.Equal("gamma alsoft", File.ReadAllText(alsoft));
+        Assert.Equal("changed by the user", File.ReadAllText(patch));
+        Assert.Equal(
+            "anomaly exe",
+            File.ReadAllText(Path.Join(_fake.Anomaly, "bin", "AnomalyDX11.exe"))
+        );
+        Assert.Empty(Directory.EnumerateDirectories(_fake.Anomaly, ".Stalker_GAMMA*"));
+    }
+
+    [SevenZipFact]
     public async Task Missing_offline_archive_is_an_error()
     {
         await CreateProfileAsync();

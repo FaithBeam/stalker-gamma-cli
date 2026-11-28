@@ -12,7 +12,7 @@ namespace Stalker.Gamma.Factories;
 
 public interface IDownloadableRecordFactory
 {
-    IDownloadableRecord CreateAnomalyRecord(string downloadDirectory, string anomalyDir);
+    IAnomalyInstaller CreateAnomalyRecord(string downloadDirectory, string anomalyDir);
     IDownloadableRecord CreateGammaSetupRecord(
         string gammaDir,
         string gammaSetupRepo,
@@ -66,7 +66,7 @@ public class DownloadableRecordFactory(
         IDownloadableRecord record
     ) => new SkipExtractWhenNotDownloadedRecord(gammaProgress, record);
 
-    public IDownloadableRecord CreateAnomalyRecord(string downloadDirectory, string anomalyDir) =>
+    public IAnomalyInstaller CreateAnomalyRecord(string downloadDirectory, string anomalyDir) =>
         new AnomalyInstaller(
             gammaProgress,
             downloadDirectory,

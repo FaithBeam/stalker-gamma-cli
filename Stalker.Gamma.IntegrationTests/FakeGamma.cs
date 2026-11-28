@@ -141,6 +141,8 @@ public sealed class FakeGamma : IDisposable
         WriteZip(
             "Anomaly-1.5.3-Full.2.7z",
             ("bin/AnomalyDX11.exe", "anomaly exe"),
+            // GAMMA has its own, which reinstalling Anomaly puts back
+            ("bin/alsoft.ini", "anomaly alsoft"),
             // ReShade's dlls, which the installer deletes
             ("bin/dxgi.dll", "reshade"),
             ("bin/d3d9.dll", "reshade"),
@@ -173,6 +175,7 @@ public sealed class FakeGamma : IDisposable
             "Stalker_GAMMA",
             ("G.A.M.M.A/modpack_addons/G.A.M.M.A. Core/gamedata/configs/core.ltx", "core"),
             ("G.A.M.M.A/modpack_patches/gamedata/configs/patch.ltx", "patch"),
+            ("G.A.M.M.A/modpack_patches/bin/alsoft.ini", "gamma alsoft"),
             ("G.A.M.M.A/modpack_data/modlist.txt", "not extracted"),
             ("G.A.M.M.A_definition_version.txt", "fake 1.0")
         );

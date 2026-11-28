@@ -49,6 +49,85 @@ public class StalkerGammaRepo(
             : null;
     }
 
+    /// <summary>
+    /// Puts back the installed commit's versions of files in the Anomaly folder that were
+    /// overwritten, e.g. by reinstalling Anomaly, which replaces GAMMA's executables with its own.
+    /// Only the overwritten files are put back, so GAMMA's files the user changes since, such as
+    /// appdata/user.ltx, are left alone.
+    /// </summary>
+    /// <param name="gammaDir"></param>
+    /// <param name="anomalyDir"></param>
+    /// <param name="branch"></param>
+    /// <param name="overwrittenFiles">The files that were overwritten, by their path inside the Anomaly folder with / separators</param>
+    /// <param name="ct"></param>
+    /// <returns>The files put back, or null when the repo or its installed commit isn't there</returns>
+    /// <exception cref="GitUtilityException">The repo couldn't be read</exception>
+    public static async Task<List<string>?> RestoreAnomalyPatchesAsync(
+        string gammaDir,
+        string anomalyDir,
+        string branch,
+        IEnumerable<string> overwrittenFiles,
+        CancellationToken ct = default
+    )
+    {
+        var repoPath = GetRepoPath(gammaDir);
+        if (!Directory.Exists(repoPath))
+        {
+            return null;
+        }
+        var commit = UpdateSpecialRepoRecord.GetInstalledCommit(repoPath, branch);
+        if (GitService.GetBlobIds(repoPath, commit, AnomalyPatchesFolder) is not { } patches)
+        {
+            return null;
+        }
+        var restore = overwrittenFiles
+            .Where(patches.ContainsKey)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (restore.Count == 0)
+        {
+            return [];
+        }
+
+        // on the same drive, so the files are moved instead of copied
+        var tempDir = Path.Join(anomalyDir, $".{RepoName}.restoring");
+        var prefix = $"{AnomalyPatchesFolder}/";
+        try
+        {
+            DeleteDirectory(tempDir);
+            await GitService.ExtractAsync(
+                repoPath,
+                tempDir,
+                // a sha is looked up as is
+                branch: commit,
+                includePath: path =>
+                    ISpecialRepo.NormalizeRepoPath(path) is var normalized
+                    && normalized.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                    && restore.Contains(normalized[prefix.Length..]),
+                ct: ct
+            );
+            DirUtils.CopyDirectory(
+                Path.Join(tempDir, AnomalyPatchesFolder),
+                anomalyDir,
+                moveFile: true,
+                cancellationToken: ct
+            );
+        }
+        finally
+        {
+            DeleteDirectory(tempDir);
+        }
+        return restore.Order(StringComparer.OrdinalIgnoreCase).ToList();
+
+        static void DeleteDirectory(string dir)
+        {
+            if (Directory.Exists(dir))
+            {
+                DirUtils.NormalizePermissions(dir);
+                Directory.Delete(dir, true);
+            }
+        }
+    }
+
     public string Name { get; } = RepoName;
     protected string Url = url;
     public string Branch { get; } = branch;
