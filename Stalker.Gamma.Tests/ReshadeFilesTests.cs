@@ -64,8 +64,9 @@ public class ReshadeFilesTests : IDisposable
     [Fact]
     public void Keeps_going_when_a_file_cant_be_deleted()
     {
-        var dxgi = _dir.WriteFile("bin/dxgi.dll");
-        var d3d9 = _dir.WriteFile("bin/d3d9.dll");
+        // as the results have them, with the platform's separators
+        var dxgi = Path.GetFullPath(_dir.WriteFile("bin/dxgi.dll"));
+        var d3d9 = Path.GetFullPath(_dir.WriteFile("bin/d3d9.dll"));
         var bin = _dir.Join("bin");
         FileStream? locked = null;
         if (OperatingSystem.IsWindows())
