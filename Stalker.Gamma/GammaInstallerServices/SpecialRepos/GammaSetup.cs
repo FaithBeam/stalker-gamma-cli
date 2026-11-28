@@ -118,7 +118,7 @@ public class GammaSetupRepo(
             Directory.Delete(TempDir, true);
         }
 
-        _gammaProgress.IncrementCompletedMods();
+        _gammaProgress.IncrementCompletedMods(Name);
         return Task.CompletedTask;
     }
 

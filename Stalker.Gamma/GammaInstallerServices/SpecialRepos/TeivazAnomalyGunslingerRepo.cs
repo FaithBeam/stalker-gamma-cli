@@ -126,7 +126,7 @@ public class TeivazAnomalyGunslingerRepo(
             DirUtils.NormalizePermissions(TempDir);
             Directory.Delete(TempDir, true);
         }
-        _gammaProgress.IncrementCompletedMods();
+        _gammaProgress.IncrementCompletedMods(Name);
         return Task.CompletedTask;
     }
 

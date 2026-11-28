@@ -105,7 +105,7 @@ public class DownloadModOrganizerService(
                     gammaProgress.OnProgressChanged(
                         new GammaProgress.GammaInstallProgressEventArgs
                         {
-                            Name = "ModOrganizer",
+                            Name = ProgressName,
                             ProgressType = GammaProgressType.Extract,
                             Progress = pct,
                             Url = dlUrl,
@@ -125,6 +125,11 @@ public class DownloadModOrganizerService(
     }
 
     internal const string StagingFolderName = ".ModOrganizer.extracting";
+
+    /// <summary>
+    /// The name Mod Organizer's progress events have
+    /// </summary>
+    internal const string ProgressName = "ModOrganizer";
 
     /// <summary>
     /// Moves the contents of <paramref name="source"/> into <paramref name="destination"/>,
@@ -207,7 +212,7 @@ public class DownloadModOrganizerService(
                                 gammaProgress.OnProgressChanged(
                                     new GammaProgress.GammaInstallProgressEventArgs
                                     {
-                                        Name = "ModOrganizer",
+                                        Name = ProgressName,
                                         ProgressType = GammaProgressType.CheckMd5,
                                         Progress = pct,
                                         Url = dlUrl,
@@ -228,7 +233,7 @@ public class DownloadModOrganizerService(
                                 gammaProgress.OnProgressChanged(
                                     new GammaProgress.GammaInstallProgressEventArgs
                                     {
-                                        Name = "ModOrganizer",
+                                        Name = ProgressName,
                                         ProgressType = GammaProgressType.Download,
                                         Progress = p.Percent,
                                         BytesDownloaded = p.BytesRead,
@@ -253,7 +258,7 @@ public class DownloadModOrganizerService(
                                 gammaProgress.OnProgressChanged(
                                     new GammaProgress.GammaInstallProgressEventArgs
                                     {
-                                        Name = "ModOrganizer",
+                                        Name = ProgressName,
                                         ProgressType = GammaProgressType.CheckMd5,
                                         Progress = pct,
                                         Url = dlUrl,
@@ -274,7 +279,7 @@ public class DownloadModOrganizerService(
                                 gammaProgress.OnProgressChanged(
                                     new GammaProgress.GammaInstallProgressEventArgs
                                     {
-                                        Name = "ModOrganizer",
+                                        Name = ProgressName,
                                         ProgressType = GammaProgressType.Download,
                                         Progress = p.Percent,
                                         BytesDownloaded = p.BytesRead,
@@ -301,7 +306,7 @@ public class DownloadModOrganizerService(
                     gammaProgress.OnProgressChanged(
                         new GammaProgress.GammaInstallProgressEventArgs
                         {
-                            Name = "ModOrganizer",
+                            Name = ProgressName,
                             ProgressType = GammaProgressType.Download,
                             Progress = p.Percent,
                             BytesDownloaded = p.BytesRead,

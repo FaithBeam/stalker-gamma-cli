@@ -104,7 +104,7 @@ public class GammaLargeFilesRepo(
             Directory.Delete(TempDir, true);
         }
 
-        _gammaProgress.IncrementCompletedMods();
+        _gammaProgress.IncrementCompletedMods(Name);
         return Task.CompletedTask;
     }
 

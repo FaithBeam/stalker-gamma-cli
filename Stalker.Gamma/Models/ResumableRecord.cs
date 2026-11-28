@@ -34,7 +34,7 @@ public class ResumableRecord(
     {
         if (_alreadyComplete)
         {
-            gammaProgress.IncrementCompletedMods();
+            gammaProgress.IncrementCompletedMods(Name);
             OnSkipped();
             return;
         }

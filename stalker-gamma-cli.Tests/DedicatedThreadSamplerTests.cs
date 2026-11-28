@@ -47,6 +47,24 @@ public class DedicatedThreadSamplerTests
     }
 
     [Fact]
+    public void Writes_what_was_posted_since_the_last_tick_when_disposed()
+    {
+        var written = new List<(string Key, int Value)>();
+        // no tick comes before it's disposed
+        var sampler = new DedicatedThreadSampler<(string Key, int Value), string>(
+            TimeSpan.FromHours(1),
+            x => x.Key,
+            written.Add
+        );
+
+        sampler.Post(("a", 1));
+        sampler.Post(("a", 2));
+        sampler.Dispose();
+
+        Assert.Equal([("a", 2)], written);
+    }
+
+    [Fact]
     public void Writes_nothing_for_a_key_with_no_new_value()
     {
         var written = new BlockingCollection<(string Key, int Value)>();

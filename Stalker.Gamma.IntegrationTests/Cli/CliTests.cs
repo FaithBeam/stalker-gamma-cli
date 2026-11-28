@@ -159,7 +159,8 @@ public class CliTests : IDisposable
         // the lists come from the archive
         Assert.Equal(FakeGamma.ModListText, File.ReadAllText(ModList));
         // GUI wrappers show progress and warnings from the JSON
-        Assert.NotEmpty(result.MessagesOfType("progress"));
+        var progress = result.MessagesOfType("progress").ToList();
+        Assert.NotEmpty(progress);
         var warnings = result
             .MessagesOfType("log")
             .Where(x => x.GetProperty("level").GetString() == "Warning")
@@ -167,6 +168,13 @@ public class CliTests : IDisposable
             .ToList();
         Assert.Contains(warnings, w => w.StartsWith("Metadata Addon was not installed"));
         Assert.Contains(warnings, w => w.StartsWith("Missing Addon was not installed"));
+        // the last one counts every record that completed, including the last, which is all of
+        // them but the addons that weren't installed
+        Assert.Equal(
+            progress[^1].GetProperty("total").GetInt32()
+                - warnings.Count(w => w.Contains(" was not installed")),
+            progress[^1].GetProperty("complete").GetInt32()
+        );
         // a finished install leaves nothing to resume
         Assert.False(File.Exists(ResumeState.GetPath(_fake.Gamma)));
         Assert.NotEmpty(Directory.EnumerateFiles(Path.Join(_cli.AppData, "logs")));

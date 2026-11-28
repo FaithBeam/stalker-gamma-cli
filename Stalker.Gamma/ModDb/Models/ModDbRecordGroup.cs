@@ -20,7 +20,7 @@ public class ModDbRecordGroup(GammaProgress gammaProgress, IList<ModDbRecord> mo
         {
             await modDbRecord.ExtractAsync(cancellationToken);
         }
-        gammaProgress.IncrementCompletedMods();
+        gammaProgress.IncrementCompletedMods(Name);
     }
 
     public bool Downloaded => ModDbRecords.Any(x => x.Downloaded);

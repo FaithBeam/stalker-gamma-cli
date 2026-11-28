@@ -200,7 +200,7 @@ public class GammaInstaller(
     {
         if (args.ResumeState.IsComplete(record.ResumeKey))
         {
-            gammaProgress.IncrementCompletedMods();
+            gammaProgress.IncrementCompletedMods(record.Name);
             return;
         }
         await record.ExtractAsync(args.CancellationToken);
@@ -283,7 +283,14 @@ public class GammaInstaller(
                     {
                         DownloadModOrganizerService.DeleteArchive(args.Cache);
                     }
-                    gammaProgress.IncrementCompletedMods();
+                    gammaProgress.IncrementCompletedMods(
+                        global::Stalker
+                            .Gamma
+                            .ModOrganizer
+                            .DownloadModOrganizer
+                            .DownloadModOrganizerService
+                            .ProgressName
+                    );
                 },
                 .. specialRepos.Select<IDownloadableRecord, Func<CancellationToken, Task>>(record =>
                     ct =>

@@ -320,7 +320,7 @@ public class AnomalyInstaller(
                 pct => OnProgress(GammaProgressType.Extract, pct),
                 ct: cancellationToken
             );
-            _progress.IncrementCompletedMods();
+            _progress.IncrementCompletedMods(Name);
         }
         catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {

@@ -19,7 +19,7 @@ public class GithubRecordGroup(GammaProgress gammaProgress, IList<GithubRecord> 
         {
             await githubRecord.ExtractAsync(cancellationToken);
         }
-        gammaProgress.IncrementCompletedMods();
+        gammaProgress.IncrementCompletedMods(Name);
     }
 
     public bool Downloaded => GithubRecords.Any(x => x.Downloaded);
