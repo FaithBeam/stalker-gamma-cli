@@ -310,7 +310,7 @@ public class GammaInstaller(
             }
         }
 
-        DeleteReshadeDlls.Delete(anomalyBinPath);
+        ReshadeFiles.DeleteDlls(anomalyBinPath);
         DeleteShaderCache.Delete(args.Anomaly);
 
         if (args.PreserveUserLtx)

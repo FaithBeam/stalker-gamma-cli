@@ -119,11 +119,12 @@ public class AnomalyInstallCmd(
     /// <summary>
     /// Deletes the shader cache directory for the active Anomaly profile
     /// </summary>
-    public Task<int> PurgeShaderCache() =>
+    /// <param name="json">Write output as newline-delimited JSON for GUI wrappers</param>
+    public Task<int> PurgeShaderCache(bool json = false) =>
         JsonOutputUtility.RunAsync(
             logger,
             "anomaly purge-shader-cache",
-            json: false,
+            json,
             () =>
             {
                 PurgeShaderCache(ValidateActiveProfile.Validate(cliSettings.ActiveProfile));
@@ -147,13 +148,16 @@ public class AnomalyInstallCmd(
     }
 
     /// <summary>
-    /// Deletes all ReShade-related files from the Anomaly bin directory
+    /// Deletes ReShade from the Anomaly bin directory: dxgi.dll, d3d9.dll, ReShade's
+    /// configs, presets and logs, and the reshade-shaders folder. Other dll wrappers with the same
+    /// names, such as DXVK, are deleted too.
     /// </summary>
-    public Task<int> DeleteReshade() =>
+    /// <param name="json">Write output as newline-delimited JSON for GUI wrappers</param>
+    public Task<int> DeleteReshade(bool json = false) =>
         JsonOutputUtility.RunAsync(
             logger,
             "anomaly delete-reshade",
-            json: false,
+            json,
             () =>
                 Task.FromResult(
                     DeleteReshade(ValidateActiveProfile.Validate(cliSettings.ActiveProfile))
@@ -164,37 +168,35 @@ public class AnomalyInstallCmd(
     private string? DeleteReshade(CliProfile profile)
     {
         var anomalyBinDir = Path.Join(profile.Anomaly, "bin");
-        List<string> reshadeFiles =
-        [
-            "d3d9.dll",
-            "dxgi.dll",
-            "dxgi.log",
-            "G.A.M.M.A.Reshade.ini",
-            "ReShade.ini",
-            "ReShade.log",
-        ];
-        if (Directory.Exists(anomalyBinDir))
+        if (!Directory.Exists(anomalyBinDir))
         {
-            var files = new DirectoryInfo(anomalyBinDir)
-                .EnumerateFiles()
-                .Where(x => reshadeFiles.Contains(x.Name, StringComparer.OrdinalIgnoreCase));
-            foreach (var fi in files)
-            {
-                fi.Delete();
-                logger.Information("Deleted {File}", fi.FullName);
-            }
-
-            var reshadeShadersDir = Path.Join(anomalyBinDir, "reshade-shaders");
-            if (Directory.Exists(reshadeShadersDir))
-            {
-                Directory.Delete(reshadeShadersDir, true);
-                logger.Information("Reshade shaders directory deleted");
-            }
-            logger.Information("Reshade files deleted");
-            return null;
+            return JsonOutputUtility.LogError(
+                logger,
+                $"Anomaly bin directory {anomalyBinDir} not found"
+            );
         }
 
-        return JsonOutputUtility.LogError(logger, "Anomaly bin directory not found");
+        var result = ReshadeFiles.Delete(anomalyBinDir);
+        foreach (var path in result.Deleted)
+        {
+            logger.Information("Deleted {Path}", path);
+        }
+        foreach (var (path, error) in result.Failed)
+        {
+            logger.Error("Couldn't delete {Path}: {ExceptionMessage}", path, error.Message);
+        }
+
+        if (result.Failed.Count > 0)
+        {
+            return JsonOutputUtility.LogError(
+                logger,
+                $"Couldn't delete {result.Failed.Count} ReShade file(s), close the game and Mod Organizer and try again"
+            );
+        }
+        logger.Information(
+            result.Deleted.Count == 0 ? "No ReShade files found" : "ReShade files deleted"
+        );
+        return null;
     }
 
     /// <returns>The number of files that are corrupt or missing</returns>
