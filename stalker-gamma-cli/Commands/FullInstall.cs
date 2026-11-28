@@ -32,6 +32,7 @@ public class FullInstallCmd(
     /// <param name="preserveMcmSettings">Preserve MCM settings</param>
     /// <param name="stalkerGammaServerUrl">URL to the experimental stalker gamma cli server when connecting to moddb for addons</param>
     /// <param name="useAnomalyMirror">Download Anomaly from the faith-beam.com mirror first, which extracts faster, and fall back to ModDB if it fails</param>
+    /// <param name="useGitRepoMirror">Get the GAMMA git repos that aren't in the cache yet from the faith-beam.com mirror first, which is much faster than cloning them from GitHub, and clone them if it fails</param>
     /// <param name="modPackMakerPath">Path to a modpack_maker_list.txt to install instead of downloading the latest one. Overrides the one in --offline-archive-path.</param>
     /// <param name="modListPath">Path to a modlist.txt to install instead of downloading the latest one. Overrides the one in --offline-archive-path.</param>
     /// <param name="offlineArchivePath">Path to an offline cache tar archive. It's extracted to your cache folder, then an offline install is performed with the modpack_maker_list.txt and modlist.txt inside it. Nothing is downloaded.</param>
@@ -51,6 +52,7 @@ public class FullInstallCmd(
         bool preserveMcmSettings = false,
         string? stalkerGammaServerUrl = null,
         bool useAnomalyMirror = false,
+        bool useGitRepoMirror = false,
         string? modPackMakerPath = null,
         string? modListPath = null,
         string? offlineArchivePath = null,
@@ -95,7 +97,8 @@ public class FullInstallCmd(
                         stalkerGammaServerUrl,
                         useAnomalyMirror,
                         addFoldersToWinDefenderExclusion,
-                        enableLongPaths
+                        enableLongPaths,
+                        useGitRepoMirror
                     );
                     gamma = profile.Gamma;
 

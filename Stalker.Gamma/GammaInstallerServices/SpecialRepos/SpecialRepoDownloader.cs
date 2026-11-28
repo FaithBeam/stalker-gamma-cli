@@ -1,4 +1,5 @@
 using System.Formats.Tar;
+using Stalker.Gamma.Models;
 using Stalker.Gamma.Services;
 using Stalker.Gamma.Utilities;
 
@@ -10,23 +11,19 @@ namespace Stalker.Gamma.GammaInstallerServices.SpecialRepos;
 public class SpecialRepoDownloader(
     IHttpClientFactory hcf,
     GitService gitService,
-    GammaProgress gammaProgress
+    GammaProgress gammaProgress,
+    StalkerGammaSettings settings
 )
 {
-    /// <summary>
-    /// Where a tar of each GAMMA repo is hosted, as <c>{name}.git.tar</c>. Downloading one and
-    /// fetching what's changed since is much faster than cloning the repo from GitHub.
-    /// </summary>
-    public const string ArchiveBaseUrl = "https://files.faith-beam.com/gitrepos";
-
     private const string GammaReposUrl = "https://github.com/Grokitach";
 
     private readonly HttpClient _hc = hcf.CreateClient("dlAddon");
 
     /// <summary>
-    /// Fetches the repo at <paramref name="repoPath"/>. When it doesn't exist yet, the repo's tar
-    /// is downloaded and extracted there first, or it's cloned from <paramref name="url"/> when
-    /// the url isn't the GAMMA repo the tar was made from, or the tar can't be downloaded.
+    /// Fetches the repo at <paramref name="repoPath"/>. When it doesn't exist yet, it's cloned from
+    /// <paramref name="url"/>. With <see cref="StalkerGammaSettings.UseGitRepoMirror"/>, the repo's
+    /// tar is downloaded and extracted there instead, unless the url isn't the GAMMA repo the tar
+    /// was made from, or the tar can't be downloaded.
     /// </summary>
     /// <param name="name">The repo's name, e.g. Stalker_GAMMA</param>
     /// <param name="repoPath">The bare repo's folder, e.g. downloads/Stalker_GAMMA.git</param>
@@ -41,7 +38,14 @@ public class SpecialRepoDownloader(
     {
         if (!Directory.Exists(repoPath))
         {
-            if (GetArchiveUrl(name, url) is not { } archiveUrl)
+            if (
+                GetArchiveUrl(
+                    name,
+                    url,
+                    settings.UseGitRepoMirror ? settings.GitRepoMirrorUrl : null
+                )
+                is not { } archiveUrl
+            )
             {
                 Clone(repoPath, url, onProgress, cancellationToken);
                 return;
@@ -77,16 +81,18 @@ public class SpecialRepoDownloader(
     }
 
     /// <summary>
-    /// The url of the tar of the GAMMA repo, or null when <paramref name="url"/> is another repo,
-    /// such as a fork or a local folder, which the tar isn't a copy of
+    /// The url of the tar of the GAMMA repo on <paramref name="mirrorUrl"/>, or null when there's
+    /// no mirror, or <paramref name="url"/> is another repo, such as a fork or a local folder,
+    /// which the tar isn't a copy of
     /// </summary>
-    internal static string? GetArchiveUrl(string name, string url) =>
-        string.Equals(
+    internal static string? GetArchiveUrl(string name, string url, string? mirrorUrl) =>
+        !string.IsNullOrWhiteSpace(mirrorUrl)
+        && string.Equals(
             NormalizeRepoUrl(url),
             $"{GammaReposUrl}/{name}",
             StringComparison.OrdinalIgnoreCase
         )
-            ? $"{ArchiveBaseUrl}/{name}.git.tar"
+            ? $"{mirrorUrl.TrimEnd('/')}/{name}.git.tar"
             : null;
 
     private static string NormalizeRepoUrl(string url)

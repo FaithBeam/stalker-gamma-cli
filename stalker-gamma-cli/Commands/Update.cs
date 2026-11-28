@@ -297,6 +297,7 @@ public class UpdateCmds(
     /// <param name="preserveUserSettings">Preserve user settings (user.ltx)</param>
     /// <param name="preserveMcmSettings">Preserve MCM settings</param>
     /// <param name="stalkerGammaServerUrl">URL to the experimental stalker gamma cli server when connecting to moddb for addons</param>
+    /// <param name="useGitRepoMirror">Get the GAMMA git repos that aren't in the cache yet from the faith-beam.com mirror first, which is much faster than cloning them from GitHub, and clone them if it fails</param>
     /// <param name="downloadThreads">Override downloadThreads defined in your profile</param>
     /// <param name="addFoldersToWinDefenderExclusion">(Windows) Add the anomaly, gamma, and cache folders to the Windows Defender Exclusion list</param>
     /// <param name="enableLongPaths">(Windows) Enable long paths</param>
@@ -310,6 +311,7 @@ public class UpdateCmds(
         bool preserveUserSettings = false,
         bool preserveMcmSettings = false,
         string? stalkerGammaServerUrl = null,
+        bool useGitRepoMirror = false,
         [Range(CliProfile.MinDownloadThreads, CliProfile.MaxDownloadThreads)]
             int? downloadThreads = null,
         bool addFoldersToWinDefenderExclusion = false,
@@ -339,7 +341,8 @@ public class UpdateCmds(
                     downloadThreads,
                     stalkerGammaServerUrl,
                     addFoldersToWinDefenderExclusion: addFoldersToWinDefenderExclusion,
-                    enableLongPaths: enableLongPaths
+                    enableLongPaths: enableLongPaths,
+                    useGitRepoMirror: useGitRepoMirror
                 );
                 gamma = profile.Gamma;
 

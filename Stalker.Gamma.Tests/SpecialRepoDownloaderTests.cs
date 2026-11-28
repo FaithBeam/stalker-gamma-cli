@@ -4,6 +4,7 @@ using System.Text;
 using LibGit2Sharp;
 using Stalker.Gamma.GammaInstallerServices;
 using Stalker.Gamma.GammaInstallerServices.SpecialRepos;
+using Stalker.Gamma.Models;
 using Stalker.Gamma.Services;
 
 namespace Stalker.Gamma.Tests;
@@ -16,7 +17,8 @@ public class SpecialRepoDownloaderTests : IDisposable
 {
     private const string Name = "Stalker_GAMMA";
     private const string GammaUrl = "https://github.com/Grokitach/Stalker_GAMMA";
-    private const string ArchiveUrl = $"{SpecialRepoDownloader.ArchiveBaseUrl}/{Name}.git.tar";
+    private static readonly string MirrorUrl = new StalkerGammaSettings().GitRepoMirrorUrl;
+    private static readonly string ArchiveUrl = $"{MirrorUrl}/{Name}.git.tar";
 
     private readonly TempDir _dir = new();
     private readonly string _upstream;
@@ -146,7 +148,25 @@ public class SpecialRepoDownloaderTests : IDisposable
     [InlineData("https://github.com/grokitach/stalker_gamma")]
     public void Gamma_repo_url_uses_the_tar(string url)
     {
-        Assert.Equal(ArchiveUrl, SpecialRepoDownloader.GetArchiveUrl(Name, url));
+        Assert.Equal(ArchiveUrl, SpecialRepoDownloader.GetArchiveUrl(Name, url, MirrorUrl));
+    }
+
+    [Theory]
+    // --use-git-repo-mirror wasn't passed
+    [InlineData(null)]
+    [InlineData("")]
+    public void Gamma_repo_is_cloned_without_the_mirror(string? mirrorUrl)
+    {
+        Assert.Null(SpecialRepoDownloader.GetArchiveUrl(Name, GammaUrl, mirrorUrl));
+    }
+
+    [Fact]
+    public void Mirror_url_may_end_with_a_slash()
+    {
+        Assert.Equal(
+            ArchiveUrl,
+            SpecialRepoDownloader.GetArchiveUrl(Name, GammaUrl, $"{MirrorUrl}/")
+        );
     }
 
     [Theory]
@@ -158,7 +178,7 @@ public class SpecialRepoDownloaderTests : IDisposable
     [InlineData("/home/user/Stalker_GAMMA")]
     public void Other_repo_url_is_cloned_instead(string url)
     {
-        Assert.Null(SpecialRepoDownloader.GetArchiveUrl(Name, url));
+        Assert.Null(SpecialRepoDownloader.GetArchiveUrl(Name, url, MirrorUrl));
     }
 
     private SpecialRepoDownloader CreateDownloader(
@@ -171,7 +191,8 @@ public class SpecialRepoDownloaderTests : IDisposable
                 return respond(request);
             }),
             new GitService(),
-            new GammaProgress()
+            new GammaProgress(),
+            new StalkerGammaSettings { UseGitRepoMirror = true }
         );
 
     private static HttpResponseMessage Ok(byte[] content)
