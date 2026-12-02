@@ -93,4 +93,34 @@ public class BrowserSessionUtilityTests
         );
         Assert.Contains("Firefox", e.Message);
     }
+
+    [Fact]
+    public void The_cookie_option_is_redacted_for_the_log() =>
+        Assert.Equal(
+            [
+                "full-install",
+                "--cf-cookie",
+                "<redacted>",
+                "--user-agent",
+                "UA",
+                "--cf-cookie=<redacted>",
+                "--resume",
+            ],
+            BrowserSessionUtility.RedactCookie([
+                "full-install",
+                "--cf-cookie",
+                "cf_clearance=secret",
+                "--user-agent",
+                "UA",
+                "--cf-cookie=cf_clearance=secret",
+                "--resume",
+            ])
+        );
+
+    [Fact]
+    public void Arguments_without_a_cookie_are_unchanged() =>
+        Assert.Equal(
+            ["update", "apply", "--cf-cookie"],
+            BrowserSessionUtility.RedactCookie(["update", "apply", "--cf-cookie"])
+        );
 }

@@ -8,7 +8,10 @@ namespace stalker_gamma_cli.Utilities;
 /// </summary>
 public static class BrowserSessionUtility
 {
-    /// <summary>Read when --cf-cookie isn't given, so the cookie stays out of shell history</summary>
+    /// <summary>
+    /// Read when --cf-cookie isn't given, which keeps the cookie out of the command's arguments
+    /// where other programs can see it
+    /// </summary>
     public const string CookieEnvVar = "STALKER_GAMMA_CF_COOKIE";
 
     /// <summary>Read when --user-agent isn't given</summary>
@@ -56,6 +59,34 @@ public static class BrowserSessionUtility
             throw new CommandValidationException(e.Message);
         }
     }
+
+    /// <summary>
+    /// The command line with the --cf-cookie value hidden, to log. The cookie lets anyone on the
+    /// user's network past Cloudflare as them, and logs are shared in bug reports.
+    /// </summary>
+    public static IEnumerable<string> RedactCookie(IReadOnlyList<string> args)
+    {
+        for (var i = 0; i < args.Count; i++)
+        {
+            if (args[i].StartsWith($"{CookieOption}=", StringComparison.Ordinal))
+            {
+                yield return $"{CookieOption}={Redacted}";
+            }
+            else if (args[i] == CookieOption && i + 1 < args.Count)
+            {
+                yield return args[i];
+                yield return Redacted;
+                i++;
+            }
+            else
+            {
+                yield return args[i];
+            }
+        }
+    }
+
+    private const string CookieOption = "--cf-cookie";
+    private const string Redacted = "<redacted>";
 
     private static string? NullIfBlank(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value;

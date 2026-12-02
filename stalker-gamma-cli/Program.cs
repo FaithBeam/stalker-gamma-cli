@@ -111,7 +111,7 @@ public static class Program
                 "stalker-gamma-cli Version: {Version}",
                 Assembly.GetExecutingAssembly().GetName().Version
             );
-            log.Verbose("Args: {Args}", string.Join(" ", args));
+            log.Verbose("Args: {Args}", string.Join(" ", BrowserSessionUtility.RedactCookie(args)));
 
             await app.RunAsync(args);
         }
