@@ -18,14 +18,20 @@ public static class CloudflareChallenge
                 usedBrowserClearance
                     ? $"""
                     Cloudflare challenge detected when retrieving: {url}
-                    Cloudflare rejected the clearance from your browser, or it has expired. Pass the challenge again at https://www.moddb.com and copy the new cookie, from the same network and in the same browser as --user-agent, then retry with --resume.
+                    Cloudflare rejected the clearance from your browser, or it has expired. Open the url above in the same browser as --user-agent, on the same network, pass the challenge again and retry with the new cookie and --resume.
+                    See {WikiUrl}
                     """
                     : $"""
                     Cloudflare challenge detected when retrieving: {url}
-                    Pass the challenge at https://www.moddb.com in Chrome or Safari and retry with --cf-cookie and --user-agent, use a VPN to another country, or visit https://github.com/FaithBeam/stalker-gamma-cli/wiki/Stalker-GAMMA-Server
+                    Open the url above in Chrome or Safari, pass the challenge and retry with the browser's cookie and User-Agent in --cf-cookie and --user-agent.
+                    See {WikiUrl}
                     """
             )
             : html;
+
+    /// <summary>How to pass the challenge in a browser and give the CLI its clearance</summary>
+    public const string WikiUrl =
+        "https://github.com/FaithBeam/stalker-gamma-cli/wiki/Cloudflare-Turnstile";
 }
 
 public class CloudflareChallengeException(string msg) : Exception(msg);

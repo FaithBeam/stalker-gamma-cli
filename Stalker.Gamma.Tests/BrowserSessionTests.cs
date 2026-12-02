@@ -183,6 +183,12 @@ public class BrowserSessionTests
             )
         );
         Assert.Contains("rejected the clearance", e.Message);
+        // alone at the end of the line, to copy into a browser
+        Assert.EndsWith(
+            "retrieving: https://www.moddb.com/x",
+            e.Message.Split('\n')[0].TrimEnd('\r')
+        );
+        Assert.Contains(CloudflareChallenge.WikiUrl, e.Message);
     }
 
     [Fact]
@@ -195,5 +201,11 @@ public class BrowserSessionTests
             )
         );
         Assert.Contains("--cf-cookie", e.Message);
+        // alone at the end of the line, to copy into a browser
+        Assert.EndsWith(
+            "retrieving: https://www.moddb.com/x",
+            e.Message.Split('\n')[0].TrimEnd('\r')
+        );
+        Assert.Contains(CloudflareChallenge.WikiUrl, e.Message);
     }
 }
