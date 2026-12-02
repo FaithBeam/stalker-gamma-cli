@@ -11,7 +11,7 @@ ROOT = $(realpath ../../)
 
 BUILD_DIR = $(CUR_DIR)/build
 
-CURL_IMPERSONATE_VERSION = v2.2.3
+CURL_IMPERSONATE_VERSION = v2.3.3
 ifeq ($(ARCH),x64)
     CURL_ARCH := x86_64
 else ifeq ($(ARCH),arm64)

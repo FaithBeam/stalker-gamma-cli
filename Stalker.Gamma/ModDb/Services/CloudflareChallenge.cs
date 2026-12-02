@@ -2,15 +2,36 @@ namespace Stalker.Gamma.ModDb.Services;
 
 public static class CloudflareChallenge
 {
-    public static string ThrowIfChallenged(string html, string url) =>
+    /// <param name="html">The response body</param>
+    /// <param name="url">The url requested</param>
+    /// <param name="usedBrowserClearance">
+    /// Whether the request carried the clearance cookie from the user's browser, so it was
+    /// rejected or has expired
+    /// </param>
+    public static string ThrowIfChallenged(
+        string html,
+        string url,
+        bool usedBrowserClearance = false
+    ) =>
         html.Contains("Just a moment...")
             ? throw new CloudflareChallengeException(
-                $"""
-                Cloudflare challenge detected when retrieving: {url}
-                Use a VPN to another country or visit https://github.com/FaithBeam/stalker-gamma-cli/wiki/Stalker-GAMMA-Server
-                """
+                usedBrowserClearance
+                    ? $"""
+                    Cloudflare challenge detected when retrieving: {url}
+                    Cloudflare rejected the clearance from your browser, or it has expired. Open the url above in the same browser as --user-agent, on the same network, pass the challenge again and retry with the new cookie and --resume.
+                    See {WikiUrl}
+                    """
+                    : $"""
+                    Cloudflare challenge detected when retrieving: {url}
+                    Open the url above in Chrome or Safari, pass the challenge and retry with the browser's cookie and User-Agent in --cf-cookie and --user-agent.
+                    See {WikiUrl}
+                    """
             )
             : html;
+
+    /// <summary>How to pass the challenge in a browser and give the CLI its clearance</summary>
+    public const string WikiUrl =
+        "https://github.com/FaithBeam/stalker-gamma-cli/wiki/Cloudflare-Turnstile";
 }
 
 public class CloudflareChallengeException(string msg) : Exception(msg);

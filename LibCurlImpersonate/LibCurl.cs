@@ -56,6 +56,15 @@ internal static partial class LibCurl
         int defaultHeaders
     );
 
+    // Not variadic, so these need no ARM64 padding
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial IntPtr curl_slist_append(IntPtr list, string value);
+
+    [LibraryImport(Lib)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial void curl_slist_free_all(IntPtr list);
+
     private static readonly bool _isMacOsArm64 =
         RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
         && RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
@@ -249,6 +258,8 @@ internal static partial class LibCurl
     internal const int CURLOPT_CONNECTTIMEOUT = 78;
     internal const int CURLOPT_LOW_SPEED_LIMIT = 19;
     internal const int CURLOPT_LOW_SPEED_TIME = 20;
+    internal const int CURLOPT_COOKIE = 10022;
+    internal const int CURLOPT_HTTPHEADER = 10023;
     internal const long CURL_HTTP_VERSION_3 = 30;
     internal const int CURLINFO_HTTP_VERSION = 0x200000 + 46;
     internal const int CURLINFO_RESPONSE_CODE = 0x200000 + 2;
