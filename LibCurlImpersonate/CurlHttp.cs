@@ -298,10 +298,11 @@ public static class CurlHttp
 
     private static readonly HashSet<string> Impersonations =
     [
-        "chrome145",
-        "chrome142",
-        // "firefox147",
-        "safari2601",
+        "chrome152",
+        "chrome152_macos",
+        "chrome151",
+        "chrome151_macos",
+        "safari270",
     ];
 
     // choose an impersonation randomly to be used for this session's requests to moddb
