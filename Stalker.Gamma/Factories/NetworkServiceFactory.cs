@@ -15,6 +15,7 @@ public class NetworkServiceFactory(
             hcf,
             stalkerGammaServerProxy,
             useCurl: settings.StalkerGammaServerUrl is null
-                || settings.StalkerGammaServerUrl.Length == 0
+                || settings.StalkerGammaServerUrl.Length == 0,
+            browserSession: settings.ModDbBrowserSession
         );
 }

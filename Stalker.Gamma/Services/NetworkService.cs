@@ -6,10 +6,14 @@ using Stalker.Gamma.Utilities;
 
 namespace Stalker.Gamma.Services;
 
+/// <param name="browserSession">
+/// Sent with curl's requests so Cloudflare accepts the clearance the user got in their browser
+/// </param>
 public class NetworkService(
     IHttpClientFactory hcf,
     StalkerGammaServerProxy stalkerGammaServerProxy,
-    bool useCurl
+    bool useCurl,
+    BrowserSession? browserSession = null
 )
 {
     public async Task<Dictionary<string, string>> GetHeadersAsync(
@@ -18,7 +22,13 @@ public class NetworkService(
     ) =>
         useCurl
             ? await Task.Run(
-                () => CurlHttp.GetHeaders(url, http3: true, ct: cancellationToken),
+                () =>
+                    CurlHttp.GetHeaders(
+                        url,
+                        http3: true,
+                        ct: cancellationToken,
+                        session: browserSession
+                    ),
                 cancellationToken
             )
             : (await stalkerGammaServerProxy.GetHeadersAsync(url, cancellationToken)).ToDictionary(
@@ -59,11 +69,21 @@ public class NetworkService(
         }
 
         var response = await Task.Run(
-            () => CurlHttp.FetchResponse(url, http3: true, ct: cancellationToken),
+            () =>
+                CurlHttp.FetchResponse(
+                    url,
+                    http3: true,
+                    ct: cancellationToken,
+                    session: browserSession
+                ),
             cancellationToken
         );
         // Cloudflare serves its challenge with an error status, so check for it first to report it as one
-        CloudflareChallenge.ThrowIfChallenged(response.Body, url);
+        CloudflareChallenge.ThrowIfChallenged(
+            response.Body,
+            url,
+            usedBrowserClearance: browserSession is not null
+        );
         if (response.StatusCode >= 400)
         {
             throw new HttpRequestException(

@@ -1,3 +1,5 @@
+using LibCurlImpersonate;
+
 namespace Stalker.Gamma.Models;
 
 public class StalkerGammaSettings
@@ -20,6 +22,12 @@ public class StalkerGammaSettings
     public string ModOrganizer252Md5 { get; set; } = "b223ce1297107adbabb3fbaa3769eb2b";
     public int DownloadThreads { get; set; } = 2;
     public string? StalkerGammaServerUrl { get; set; }
+
+    /// <summary>
+    /// The User-Agent and cookies of a browser in which the user passed ModDB's Cloudflare
+    /// challenge. ModDB requests are sent as that browser when it's set.
+    /// </summary>
+    public BrowserSession? ModDbBrowserSession { get; set; }
 
     /// <summary>
     /// Direct download link to a multithreaded repack of the Anomaly archive.

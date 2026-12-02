@@ -1,5 +1,6 @@
 using System.Reactive.Disposables;
 using System.Reactive.Linq;
+using LibCurlImpersonate;
 using Serilog;
 using stalker_gamma_cli.Models;
 using stalker_gamma_cli.Utilities;
@@ -43,6 +44,7 @@ public class InstallCommandSupport(
     /// <summary>
     /// Configures the installer from the profile and command line options
     /// </summary>
+    /// <param name="modDbBrowserSession">From <see cref="BrowserSessionUtility.Resolve"/></param>
     public void ApplySettings(
         CliProfile profile,
         int? downloadThreads = null,
@@ -50,7 +52,8 @@ public class InstallCommandSupport(
         bool useAnomalyMirror = false,
         bool addFoldersToWinDefenderExclusion = false,
         bool enableLongPaths = false,
-        bool useGitRepoMirror = false
+        bool useGitRepoMirror = false,
+        BrowserSession? modDbBrowserSession = null
     )
     {
         stalkerGammaSettings.DownloadThreads = downloadThreads ?? profile.DownloadThreads;
@@ -69,6 +72,18 @@ public class InstallCommandSupport(
         stalkerGammaSettings.StalkerGammaServerUrl = stalkerGammaServerUrl;
         stalkerGammaSettings.UseAnomalyMirror = useAnomalyMirror;
         stalkerGammaSettings.UseGitRepoMirror = useGitRepoMirror;
+        stalkerGammaSettings.ModDbBrowserSession = modDbBrowserSession;
+        if (modDbBrowserSession is not null)
+        {
+            logger.Information(
+                "Sending ModDB requests with your browser's Cloudflare clearance, impersonating {Impersonation}",
+                modDbBrowserSession.Impersonation
+            );
+            foreach (var warning in modDbBrowserSession.Warnings)
+            {
+                logger.Warning("{Warning}", warning);
+            }
+        }
 
         if (OperatingSystem.IsWindows())
         {
