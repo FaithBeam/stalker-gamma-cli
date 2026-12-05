@@ -1,0 +1,9 @@
+**/bin/
+**/obj/
+**/.DS_Store
+.git/
+.github/
+.idea/
+.claude/
+build/
+*.sln.DotSettings.user
