@@ -31,7 +31,7 @@ public class AnomalyInstallCmd(
     /// <param name="json">Write output as newline-delimited JSON for GUI wrappers</param>
     /// <param name="useAnomalyMirror">Download Anomaly from the faith-beam.com mirror first, which extracts faster, and fall back to ModDB if it fails</param>
     /// <param name="cfCookie">Cookie header from a browser that passed ModDB's Cloudflare challenge, e.g. "cf_clearance=...". Requires --user-agent. Defaults to the STALKER_GAMMA_CF_COOKIE environment variable.</param>
-    /// <param name="userAgent">User-Agent of the browser --cf-cookie is from, which must be Chrome or Safari. Defaults to the STALKER_GAMMA_USER_AGENT environment variable.</param>
+    /// <param name="userAgent">User-Agent of the browser --cf-cookie is from, which must be Chrome, Firefox or Safari. Defaults to the STALKER_GAMMA_USER_AGENT environment variable.</param>
     /// <param name="progressUpdateIntervalMs">
     /// The time interval, in milliseconds, at which progress updates are reported.
     /// </param>

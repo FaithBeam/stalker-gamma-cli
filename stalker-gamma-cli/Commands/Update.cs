@@ -304,7 +304,7 @@ public class UpdateCmds(
     /// <param name="resume">Resume a previously failed update apply from resume.txt in your gamma folder</param>
     /// <param name="json">Write output as newline-delimited JSON for GUI wrappers</param>
     /// <param name="cfCookie">Cookie header from a browser that passed ModDB's Cloudflare challenge, e.g. "cf_clearance=...". Requires --user-agent. Defaults to the STALKER_GAMMA_CF_COOKIE environment variable.</param>
-    /// <param name="userAgent">User-Agent of the browser --cf-cookie is from, which must be Chrome or Safari. Defaults to the STALKER_GAMMA_USER_AGENT environment variable.</param>
+    /// <param name="userAgent">User-Agent of the browser --cf-cookie is from, which must be Chrome, Firefox or Safari. Defaults to the STALKER_GAMMA_USER_AGENT environment variable.</param>
     /// <param name="progressUpdateIntervalMs">How frequently to write progress to the console for each download, extract, etc. in milliseconds</param>
     public async Task<int> Apply(
         CancellationToken cancellationToken,

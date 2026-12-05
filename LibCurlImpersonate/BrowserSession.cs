@@ -23,7 +23,10 @@ public sealed partial class BrowserSession
         Warnings = warnings;
     }
 
-    /// <summary>The curl-impersonate target closest to the browser, e.g. chrome145</summary>
+    /// <summary>
+    /// The curl-impersonate target closest to the browser, e.g. chrome145. Firefox targets are only
+    /// chosen here, for a Firefox User-Agent, never for requests without a session.
+    /// </summary>
     public string Impersonation { get; }
 
     public string UserAgent { get; }
@@ -76,21 +79,21 @@ public sealed partial class BrowserSession
 
     private static string ChooseImpersonation(string userAgent, List<string> warnings)
     {
-        if (userAgent.Contains("Firefox/"))
+        if (FirefoxVersionRegex().Match(userAgent) is { Success: true } firefox)
         {
-            throw new ArgumentException(
-                "Firefox can't be impersonated, pass the Cloudflare challenge in Chrome or Safari instead"
-            );
+            var target = Nearest(FirefoxTargets, int.Parse(firefox.Groups[1].Value), userAgent);
+            AddMismatchWarnings(target, "Firefox", firefox.Groups[1].Value, "Chrome or Safari");
+            return target.Name;
         }
 
         if (ChromeVersionRegex().Match(userAgent) is { Success: true } chrome)
         {
             var target = Nearest(ChromeTargets, int.Parse(chrome.Groups[1].Value), userAgent);
-            AddMismatchWarnings(target, "Chrome", chrome.Groups[1].Value, "Safari");
+            AddMismatchWarnings(target, "Chrome", chrome.Groups[1].Value, "Firefox or Safari");
             if (OtherChromiumRegex().IsMatch(userAgent))
             {
                 warnings.Add(
-                    "Your browser isn't Google Chrome, so it's impersonated as Google Chrome. Cloudflare usually still accepts the clearance. If it doesn't, pass the challenge in Google Chrome or Safari."
+                    "Your browser isn't Google Chrome, so it's impersonated as Google Chrome. Cloudflare usually still accepts the clearance. If it doesn't, pass the challenge in Google Chrome, Firefox or Safari."
                 );
             }
             return target.Name;
@@ -102,12 +105,12 @@ public sealed partial class BrowserSession
         )
         {
             var target = Nearest(SafariTargets, int.Parse(safari.Groups[1].Value), userAgent);
-            AddMismatchWarnings(target, "Safari", safari.Groups[1].Value, "Chrome");
+            AddMismatchWarnings(target, "Safari", safari.Groups[1].Value, "Chrome or Firefox");
             return target.Name;
         }
 
         throw new ArgumentException(
-            "The User-Agent isn't from a browser that can be impersonated, pass the Cloudflare challenge in Chrome or Safari"
+            "The User-Agent isn't from a browser that can be impersonated, pass the Cloudflare challenge in Chrome, Firefox or Safari"
         );
 
         void AddMismatchWarnings(Target target, string browser, string version, string otherBrowser)
@@ -115,13 +118,13 @@ public sealed partial class BrowserSession
             var platform = Platform(userAgent);
             if (
                 target.Version.ToString() == version
-                && (platform is null || platform == target.Platform)
+                && (platform is null || target.Platform is null || platform == target.Platform)
             )
             {
                 return;
             }
             warnings.Add(
-                $"The nearest browser that can be impersonated is {browser} {target.Version} on {target.Platform}, not your {browser} {version}{(platform is null ? "" : $" on {platform}")}. Cloudflare usually still accepts the clearance. If it doesn't, pass the challenge in {otherBrowser} instead."
+                $"The nearest browser that can be impersonated is {browser} {target.Version}{(target.Platform is null ? "" : $" on {target.Platform}")}, not your {browser} {version}{(platform is null || target.Platform is null ? "" : $" on {platform}")}. Cloudflare usually still accepts the clearance. If it doesn't, pass the challenge in {otherBrowser} instead."
             );
         }
     }
@@ -180,8 +183,11 @@ public sealed partial class BrowserSession
 
     /// <param name="Name">The curl-impersonate target</param>
     /// <param name="Version">The browser's major version</param>
-    /// <param name="Platform">The platform its client hints and User-Agent are from</param>
-    private sealed record Target(string Name, int Version, string Platform);
+    /// <param name="Platform">
+    /// The platform its client hints and User-Agent are from, null when the browser looks the same
+    /// on every platform
+    /// </param>
+    private sealed record Target(string Name, int Version, string? Platform);
 
     // curl-impersonate's targets for recent versions. Its plain chrome targets are on macOS up to
     // 150, then on Windows with a _macos variant.
@@ -197,11 +203,28 @@ public sealed partial class BrowserSession
         new("chrome142", 142, MacOs),
     ];
 
+    // Firefox sends no client hints and has the same TLS and HTTP fingerprint on every platform,
+    // and the User-Agent is replaced with the browser's, so its targets fit any platform.
+    private static readonly Target[] FirefoxTargets =
+    [
+        new("firefox155", 155, null),
+        new("firefox154", 154, null),
+        new("firefox153", 153, null),
+        new("firefox147", 147, null),
+        new("firefox144", 144, null),
+        new("firefox135", 135, null),
+        new("firefox133", 133, null),
+    ];
+
     private static readonly Target[] SafariTargets =
     [
         new("safari270", 27, MacOs),
         new("safari2601", 26, MacOs),
     ];
+
+    // Firefox for iOS is WebKit and says FxiOS, so it doesn't match
+    [GeneratedRegex(@"\bFirefox/(\d+)")]
+    private static partial Regex FirefoxVersionRegex();
 
     [GeneratedRegex(@"\bChrome/(\d+)")]
     private static partial Regex ChromeVersionRegex();
