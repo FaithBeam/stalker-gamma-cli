@@ -23,7 +23,7 @@ public static class CloudflareChallenge
                     """
                     : $"""
                     Cloudflare challenge detected when retrieving: {url}
-                    Open the url above in Chrome or Safari, pass the challenge and retry with the browser's cookie and User-Agent in --cf-cookie and --user-agent.
+                    Open the url above in Chrome, Firefox or Safari, pass the challenge and retry with the browser's cookie and User-Agent in --cf-cookie and --user-agent.
                     See {WikiUrl}
                     """
             )

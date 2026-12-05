@@ -20,6 +20,18 @@ public class BrowserSessionTests
     private const string Safari =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/{0} Safari/605.1.15";
 
+    private const string WindowsFirefox =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:{0}.0) Gecko/20100101 Firefox/{0}.0";
+
+    private const string MacFirefox =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:{0}.0) Gecko/20100101 Firefox/{0}.0";
+
+    private const string LinuxFirefox =
+        "Mozilla/5.0 (X11; Linux x86_64; rv:{0}.0) Gecko/20100101 Firefox/{0}.0";
+
+    private const string AndroidFirefox =
+        "Mozilla/5.0 (Android 15; Mobile; rv:{0}.0) Gecko/{0}.0 Firefox/{0}.0";
+
     [Theory]
     [InlineData(MacChrome, 152, "chrome152_macos")]
     [InlineData(WindowsChrome, 152, "chrome152")]
@@ -121,17 +133,56 @@ public class BrowserSessionTests
         Assert.Equal(warns, session.Warnings.Count > 0);
     }
 
-    [Fact]
-    public void Firefox_is_rejected()
+    [Theory]
+    [InlineData(LinuxFirefox, 155, "firefox155")]
+    [InlineData(WindowsFirefox, 153, "firefox153")]
+    [InlineData(MacFirefox, 147, "firefox147")]
+    [InlineData(LinuxFirefox, 144, "firefox144")]
+    [InlineData(AndroidFirefox, 135, "firefox135")]
+    public void Firefox_is_impersonated_as_its_version_on_any_platform(
+        string userAgent,
+        int major,
+        string expected
+    )
     {
-        var e = Assert.Throws<ArgumentException>(() =>
+        var ua = string.Format(userAgent, major);
+        var session = BrowserSession.FromBrowser(ua, "cf_clearance=abc");
+
+        Assert.Equal(expected, session.Impersonation);
+        Assert.Equal(ua, session.UserAgent);
+        Assert.Empty(session.Warnings);
+    }
+
+    [Theory]
+    [InlineData(158, "firefox155", "Firefox 155, not your Firefox 158.")]
+    [InlineData(150, "firefox153", "Firefox 153, not your Firefox 150.")]
+    [InlineData(140, "firefox144", "Firefox 144, not your Firefox 140.")]
+    [InlineData(115, "firefox133", "Firefox 133, not your Firefox 115.")]
+    public void Other_firefox_versions_use_the_nearest_and_warn(
+        int major,
+        string expected,
+        string warning
+    )
+    {
+        var session = BrowserSession.FromBrowser(
+            string.Format(WindowsFirefox, major),
+            "cf_clearance=abc"
+        );
+
+        Assert.Equal(expected, session.Impersonation);
+        var actual = Assert.Single(session.Warnings);
+        Assert.Contains(warning, actual);
+        Assert.Contains("pass the challenge in Chrome or Safari", actual);
+    }
+
+    [Fact]
+    public void Firefox_for_ios_is_not_impersonated_as_firefox() =>
+        Assert.Throws<ArgumentException>(() =>
             BrowserSession.FromBrowser(
-                "Mozilla/5.0 (X11; Linux x86_64; rv:147.0) Gecko/20100101 Firefox/147.0",
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/147.0 Mobile/15E148 Safari/605.1.15",
                 "cf_clearance=abc"
             )
         );
-        Assert.Contains("Firefox", e.Message);
-    }
 
     [Fact]
     public void Unknown_browsers_are_rejected() =>

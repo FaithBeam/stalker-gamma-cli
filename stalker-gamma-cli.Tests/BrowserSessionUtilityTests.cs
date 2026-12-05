@@ -84,14 +84,9 @@ public class BrowserSessionUtilityTests
     public void An_unsupported_browser_is_a_validation_error()
     {
         var e = Assert.Throws<CommandValidationException>(() =>
-            BrowserSessionUtility.Resolve(
-                "cf_clearance=abc",
-                "Mozilla/5.0 (X11; Linux x86_64; rv:147.0) Gecko/20100101 Firefox/147.0",
-                null,
-                Env()
-            )
+            BrowserSessionUtility.Resolve("cf_clearance=abc", "curl/8.0", null, Env())
         );
-        Assert.Contains("Firefox", e.Message);
+        Assert.Contains("can be impersonated", e.Message);
     }
 
     [Fact]
