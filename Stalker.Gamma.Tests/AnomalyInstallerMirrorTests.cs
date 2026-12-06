@@ -106,12 +106,17 @@ public class AnomalyInstallerMirrorTests : IDisposable
     [Fact]
     public async Task Cancelled_download_keeps_its_partial_file_for_the_next_run()
     {
-        using var hc = Server(_ => Ok(new StallingStream(Content[..5]), Content.Length));
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+        var stream = new StallingStream(Content[..5]);
+        using var hc = Server(_ => Ok(stream, Content.Length));
+        using var cts = new CancellationTokenSource();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            DownloadAsync(hc, ContentMd5, cts.Token)
-        );
+        var download = DownloadAsync(hc, ContentMd5, cts.Token);
+        // cancel once the 5 bytes are written, not after a fixed delay, which a slow machine
+        // can reach before the download has written anything
+        await stream.Stalled.WaitAsync(TimeSpan.FromSeconds(30));
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => download);
 
         Assert.Equal(5, new FileInfo(PartialPath).Length);
         // cancelling isn't a failure to warn about
@@ -201,6 +206,16 @@ public class AnomalyInstallerMirrorTests : IDisposable
     /// </summary>
     private sealed class StallingStream(byte[] before) : MemoryStream(before)
     {
+        private readonly TaskCompletionSource _stalled = new(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+
+        /// <summary>
+        /// Completes when the reader has had every byte and is waiting for more. The download
+        /// writes each chunk before reading the next, so they're in its file by then.
+        /// </summary>
+        public Task Stalled => _stalled.Task;
+
         public override async ValueTask<int> ReadAsync(
             Memory<byte> buffer,
             CancellationToken cancellationToken = default
@@ -211,6 +226,7 @@ public class AnomalyInstallerMirrorTests : IDisposable
             {
                 return read;
             }
+            _stalled.TrySetResult();
             await Task.Delay(Timeout.Infinite, cancellationToken);
             return 0;
         }
