@@ -9,7 +9,8 @@ public static unsafe class SevenZipLibrary
     /// <summary>
     /// Path to 7z.dll / 7z.so. Must be set before the first use of the library.
     /// When null, the library is looked up next to the application, then on the
-    /// system library search path.
+    /// system library search path, then, on Linux/macOS, where distro 7-Zip packages
+    /// install it, e.g. /usr/lib/7zip/7z.so.
     /// </summary>
     public static string? LibraryPath { get; set; }
 
