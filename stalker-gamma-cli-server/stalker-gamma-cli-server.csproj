@@ -8,6 +8,9 @@
     <SelfContained>true</SelfContained>
     <PublishAot>false</PublishAot>
     <AssemblyName>stalker-gamma-server</AssemblyName>
+    <!-- Playwright doesn't recognize win-arm64, so it would copy node for every platform
+         (~490 MB). On Windows it always runs the x64 node, emulated on arm64, so only ship that. -->
+    <PlaywrightPlatform Condition="'$(RuntimeIdentifier)' == 'win-arm64'">win</PlaywrightPlatform>
   </PropertyGroup>
 
   <ItemGroup>
