@@ -369,7 +369,9 @@ public sealed class AnomalyChecksumUtilityTests : IDisposable
 
         var results = await Task.WhenAll(AnomalyChecksumUtility.Check(checksums));
         File.Delete(Path.Join(_anomaly, "fsgame.ltx"));
-        var missing = await AnomalyChecksumUtility.Check(checksums)[0];
+        // Check starts hashing every file at once, so wait for all of them: one still reading
+        // bin\fsgame.ltx would stop Dispose deleting it on Windows
+        var missing = (await Task.WhenAll(AnomalyChecksumUtility.Check(checksums)))[0];
 
         Assert.Equal(
             [ChecksumStatus.ChangedByGame, ChecksumStatus.Corrupt],
