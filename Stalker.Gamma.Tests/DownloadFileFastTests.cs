@@ -404,20 +404,25 @@ public class DownloadFileFastTests : IDisposable
     [Fact]
     public async Task Cancelled_download_keeps_its_partial_file_to_continue()
     {
+        var stream = new StallingStream(Content[..5]);
         using var hc = FakeServer.Respond(_ =>
-            Response(HttpStatusCode.OK, new StallingStream(Content[..5]), Content.Length, ETag)
+            Response(HttpStatusCode.OK, stream, Content.Length, ETag)
         );
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+        using var cts = new CancellationTokenSource();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            DownloadFileFast.DownloadAsync(
-                hc,
-                Url,
-                Destination,
-                cancellationToken: cts.Token,
-                resumeIfUnchanged: true
-            )
+        var download = DownloadFileFast.DownloadAsync(
+            hc,
+            Url,
+            Destination,
+            cancellationToken: cts.Token,
+            resumeIfUnchanged: true
         );
+        // cancel once the 5 bytes are written, not after a fixed delay, which a slow machine
+        // can reach before the download has written anything
+        await stream.Stalled.WaitAsync(TimeSpan.FromSeconds(30));
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => download);
 
         Assert.Equal(5, new FileInfo($"{Destination}.part").Length);
         Assert.True(File.Exists($"{Destination}.part.validator"));
@@ -602,6 +607,16 @@ public class DownloadFileFastTests : IDisposable
     /// </summary>
     private class StallingStream(byte[] before) : MemoryStream(before)
     {
+        private readonly TaskCompletionSource _stalled = new(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+
+        /// <summary>
+        /// Completes when the reader has had every byte and is waiting for more. The download
+        /// writes each chunk before reading the next, so they're in its file by then.
+        /// </summary>
+        public Task Stalled => _stalled.Task;
+
         public override async ValueTask<int> ReadAsync(
             Memory<byte> buffer,
             CancellationToken cancellationToken = default
@@ -612,6 +627,7 @@ public class DownloadFileFastTests : IDisposable
             {
                 return read;
             }
+            _stalled.TrySetResult();
             await Task.Delay(Timeout.Infinite, cancellationToken);
             return 0;
         }
