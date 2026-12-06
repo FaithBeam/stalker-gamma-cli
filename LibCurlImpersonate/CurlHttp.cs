@@ -11,7 +11,10 @@ public static class CurlHttp
         Path.GetDirectoryName(AppContext.BaseDirectory)
     );
 
-    private static readonly string PathToCacert = Path.Join(CurDir, "cacert.pem");
+    private static readonly string PathToCacert = CaBundle.Resolve(
+        Path.Join(CurDir, "cacert.pem"),
+        File.Exists
+    );
 
     public static IEnumerable<string> FetchLines(
         string url,

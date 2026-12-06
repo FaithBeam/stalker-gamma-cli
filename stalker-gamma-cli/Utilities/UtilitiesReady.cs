@@ -1,4 +1,5 @@
 using LibSevenZip;
+using stalker_gamma_cli.Services;
 
 namespace stalker_gamma_cli.Utilities;
 
@@ -23,7 +24,10 @@ public class UtilitiesReady
             }
             catch (Exception e)
             {
-                return $"Not Ready ({e.Message})";
+                return $"""
+                    Not Ready ({e.Message})
+                    Install 7-Zip 23 or later, or set {SetupUtilitiesService.SevenZipPathVariable} to its 7z library
+                    """;
             }
         }
     }

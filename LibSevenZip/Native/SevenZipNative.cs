@@ -79,8 +79,6 @@ internal static unsafe class SevenZipNative
         var (lib, path) = OpenLibrary();
         try
         {
-            CheckInterfaceType(lib, path);
-
             _createObject = (delegate* unmanaged<Guid*, Guid*, void**, int>)GetExport(
                 lib,
                 path,
@@ -114,6 +112,18 @@ internal static unsafe class SevenZipNative
         }
     }
 
+    /// <summary>
+    /// Where distro 7-Zip packages (7-Zip 23+, not p7zip) install the plugin library, which
+    /// isn't on the loader's search path.
+    /// </summary>
+    private static readonly string[] SystemLibraryPaths =
+    [
+        "/usr/lib/7zip/7z.so",
+        "/usr/lib64/7zip/7z.so",
+        "/usr/libexec/7zip/7z.so",
+        "/usr/local/lib/7zip/7z.so",
+    ];
+
     private static (nint Handle, string Path) OpenLibrary()
     {
         if (SevenZipLibrary.LibraryPath is { } configured)
@@ -123,27 +133,56 @@ internal static unsafe class SevenZipNative
                 throw new SevenZipException($"Could not load 7-Zip library: {configured}");
             }
 
+            try
+            {
+                CheckInterfaceType(h, configured);
+            }
+            catch
+            {
+                NativeLibrary.Free(h);
+                throw;
+            }
+
             return (h, configured);
         }
 
         var fileName = OperatingSystem.IsWindows() ? "7z.dll" : "7z.so";
-        var nextToApp = Path.Join(AppContext.BaseDirectory, fileName);
-        if (NativeLibrary.TryLoad(nextToApp, out var handle))
+        string[] candidates = OperatingSystem.IsWindows()
+            ? [Path.Join(AppContext.BaseDirectory, fileName), fileName]
+            : [Path.Join(AppContext.BaseDirectory, fileName), fileName, .. SystemLibraryPaths];
+
+        // a library that loads but can't be used, e.g. an old 7z.so on the search path, is
+        // skipped so a usable one further down the list is still found
+        var rejected = new List<string>();
+        foreach (var candidate in candidates)
         {
-            return (handle, nextToApp);
+            if (!NativeLibrary.TryLoad(candidate, out var handle))
+            {
+                continue;
+            }
+
+            try
+            {
+                CheckInterfaceType(handle, candidate);
+                return (handle, candidate);
+            }
+            catch (SevenZipException e)
+            {
+                NativeLibrary.Free(handle);
+                rejected.Add(e.Message);
+            }
         }
 
-        if (NativeLibrary.TryLoad(fileName, out handle))
-        {
-            return (handle, fileName);
-        }
-
+        var reasons =
+            rejected.Count > 0
+                ? $"{Environment.NewLine}{string.Join(Environment.NewLine, rejected)}"
+                : "";
         throw new SevenZipException(
             $"""
-            Could not find the 7-Zip library ({fileName}).
+            Could not find a usable 7-Zip library ({fileName}).
             Set {nameof(SevenZipLibrary)}.{nameof(
                 SevenZipLibrary.LibraryPath
-            )} or place it next to the application.
+            )}, place it next to the application or install 7-Zip 23 or later.{reasons}
             """
         );
     }

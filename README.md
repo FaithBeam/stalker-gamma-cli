@@ -64,6 +64,8 @@ When reporting a bug, include your logs (`stalker-gamma debug logs` opens the fo
 
 The easiest way to get these is to run your platform's build below once, then copy them from its output folder.
 
+On Linux and macOS the system's copies are used when these aren't bundled, which is what distro packages need: `cacert.pem` falls back to the system CA bundle (e.g. `/etc/ssl/certs/ca-certificates.crt`), and `resources/7z.so` to a `7z.so` next to the executable, on the library search path or where 7-Zip packages install it (e.g. `/usr/lib/7zip/7z.so`). It must be 7-Zip 23 or later, not p7zip. Set `STALKER_GAMMA_7Z_PATH` to use a specific 7-Zip library.
+
 ### Build
 
 | Platform | Commands                       | Output                                   |
