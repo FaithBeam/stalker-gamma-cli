@@ -2,6 +2,7 @@
 using Stalker.Gamma.Factories;
 using Stalker.Gamma.ModDb.Services;
 using Stalker.Gamma.Proxies;
+using Stalker.Gamma.Services;
 
 namespace Stalker.Gamma.GammaInstallerServices;
 
@@ -30,7 +31,7 @@ public class GetCanonicalLinkFromModDbStartLink(NetworkServiceFactory networkSer
             when (e
                     is not CanonicalLinkNotFoundException
                         and not ModDbBotDetectedException
-                        and not CloudflareChallengeException
+                        and not StopInstallException
                 && !ct.IsCancellationRequested
             )
         {

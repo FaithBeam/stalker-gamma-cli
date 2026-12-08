@@ -13,6 +13,9 @@ public class CurlException(int code, string url, string message)
 
     public string Url { get; } = url;
 
+    /// <summary>The host couldn't be resolved, e.g. the DNS server is unreachable or refuses it.</summary>
+    public bool CouldntResolveHost => Code == LibCurl.CURLE_COULDNT_RESOLVE_HOST;
+
     internal static CurlException Create(int code, string url, string? detail)
     {
         var summary = Marshal.PtrToStringUTF8(LibCurl.curl_easy_strerror(code)) ?? "Unknown error";

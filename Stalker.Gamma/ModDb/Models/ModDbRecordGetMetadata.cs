@@ -61,7 +61,7 @@ public class ModDbRecordGetMetadata(
             }
         }
         catch (Exception e)
-            when (e is not CloudflareChallengeException
+            when (e is not StopInstallException
                 && !cancellationToken.IsCancellationRequested
             )
         {

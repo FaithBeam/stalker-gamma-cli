@@ -1,4 +1,5 @@
 using Stalker.Gamma.ModDb.Services;
+using Stalker.Gamma.Services;
 
 namespace Stalker.Gamma.Tests;
 
@@ -98,6 +99,31 @@ public class ModDbServiceTests
                     attempts++;
                     return Task.FromException<string?>(
                         new CloudflareChallengeException("challenged")
+                    );
+                },
+                (_, _) => Task.CompletedTask,
+                NoDelay,
+                default
+            )
+        );
+
+        Assert.Equal(1, attempts);
+    }
+
+    [Fact]
+    public async Task Dns_failure_is_not_retried()
+    {
+        var attempts = 0;
+
+        await Assert.ThrowsAsync<CurlDnsException>(() =>
+            ModDbService.DownloadWithRetriesAsync(
+                (_, _) =>
+                {
+                    attempts++;
+                    return Task.FromException<string?>(
+                        new CurlDnsException(
+                            new LibCurlImpersonate.CurlException(6, Url, "unresolved")
+                        )
                     );
                 },
                 (_, _) => Task.CompletedTask,
