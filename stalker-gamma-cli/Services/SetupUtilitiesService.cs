@@ -1,4 +1,6 @@
+using LibCurlImpersonate;
 using LibSevenZip;
+using Stalker.Gamma.Services;
 
 namespace stalker_gamma_cli.Services;
 
@@ -7,11 +9,17 @@ public class SetupUtilitiesService
     /// <summary>Path to a 7-Zip library to use instead of the bundled or system one.</summary>
     public const string SevenZipPathVariable = "STALKER_GAMMA_7Z_PATH";
 
+    /// <inheritdoc cref="CurlDnsException.ServersVariable" />
+    public const string CurlDnsServersVariable = CurlDnsException.ServersVariable;
+
     public void Setup()
     {
         SevenZipLibrary.LibraryPath = ResolveSevenZipPath(
             Environment.GetEnvironmentVariable(SevenZipPathVariable),
             File.Exists
+        );
+        CurlDns.Servers = CurlDns.Normalize(
+            Environment.GetEnvironmentVariable(CurlDnsServersVariable)
         );
     }
 

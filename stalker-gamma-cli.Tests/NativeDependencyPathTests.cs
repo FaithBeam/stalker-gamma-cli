@@ -71,4 +71,19 @@ public class NativeDependencyPathTests
 
         Assert.Equal("/app/cacert.pem", path);
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void DnsServers_UsesTheSystemResolverWhenUnset(string? fromEnvironment)
+    {
+        Assert.Null(CurlDns.Normalize(fromEnvironment));
+    }
+
+    [Fact]
+    public void DnsServers_PassesTheServersToCurlTrimmed()
+    {
+        Assert.Equal("1.1.1.1,8.8.8.8:53", CurlDns.Normalize(" 1.1.1.1,8.8.8.8:53\n"));
+    }
 }

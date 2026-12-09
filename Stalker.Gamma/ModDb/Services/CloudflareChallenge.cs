@@ -1,3 +1,5 @@
+using Stalker.Gamma.Services;
+
 namespace Stalker.Gamma.ModDb.Services;
 
 public static class CloudflareChallenge
@@ -34,4 +36,4 @@ public static class CloudflareChallenge
         "https://github.com/FaithBeam/stalker-gamma-cli/wiki/Cloudflare-Turnstile";
 }
 
-public class CloudflareChallengeException(string msg) : Exception(msg);
+public class CloudflareChallengeException(string msg) : StopInstallException(msg);

@@ -21,7 +21,7 @@ public class NetworkService(
         CancellationToken cancellationToken = default
     ) =>
         useCurl
-            ? await Task.Run(
+            ? await RunCurlAsync(
                 () =>
                     CurlHttp.GetHeaders(
                         url,
@@ -68,7 +68,7 @@ public class NetworkService(
             );
         }
 
-        var response = await Task.Run(
+        var response = await RunCurlAsync(
             () =>
                 CurlHttp.FetchResponse(
                     url,
@@ -94,6 +94,23 @@ public class NetworkService(
         }
         return response.Body;
     }
+
+    /// <exception cref="CurlDnsException">curl couldn't resolve the host</exception>
+    private static Task<T> RunCurlAsync<T>(Func<T> request, CancellationToken cancellationToken) =>
+        Task.Run(
+            () =>
+            {
+                try
+                {
+                    return request();
+                }
+                catch (CurlException e) when (e.CouldntResolveHost)
+                {
+                    throw new CurlDnsException(e);
+                }
+            },
+            cancellationToken
+        );
 
     private readonly HttpClient _dlAddonHc = hcf.CreateClient("dlAddon");
 }

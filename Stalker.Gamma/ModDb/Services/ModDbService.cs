@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Polly;
 using Polly.Retry;
 using Stalker.Gamma.Factories;
+using Stalker.Gamma.Services;
 using Stalker.Gamma.Utilities;
 
 namespace Stalker.Gamma.ModDb.Services;
@@ -115,7 +116,7 @@ public partial class ModDbService(
                 UseJitter = true,
                 ShouldHandle = arguments =>
                     ValueTask.FromResult(
-                        arguments.Outcome.Exception is not null and not CloudflareChallengeException
+                        arguments.Outcome.Exception is not null and not StopInstallException
                     ),
                 OnRetry = _ =>
                 {
