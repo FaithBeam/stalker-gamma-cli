@@ -18,9 +18,149 @@ public class Cache(
     IGetStalkerModsFromApi getStalkerModsFromApi,
     IModListRecordFactory modListRecordFactory,
     IDownloadableRecordFactory downloadableRecordFactory,
-    ProgressLoggingService progressLoggingService
+    ProgressLoggingService progressLoggingService,
+    InstallCommandSupport support
 )
 {
+    /// <summary>
+    /// Create an offline backup: a tar archive of your cache folder and your MO2 profile's modpack_maker_list.txt and modlist.txt, named after the GAMMA version in it. Install it without internet with full-install --offline-archive-path. Needs a full-install that wasn't --minimal, which deletes the cache.
+    /// </summary>
+    /// <param name="cancellationToken"></param>
+    /// <param name="output">Folder to write the backup to, or the backup's file path. Defaults to the current folder.</param>
+    /// <param name="verbose">More verbose logging</param>
+    /// <param name="json">Write output as newline-delimited JSON for GUI wrappers</param>
+    /// <param name="progressUpdateIntervalMs">How frequently to write progress to the console in milliseconds</param>
+    [Command("backup")]
+    public async Task<int> Backup(
+        CancellationToken cancellationToken,
+        string? output = null,
+        bool verbose = false,
+        bool json = false,
+        [Hidden] long progressUpdateIntervalMs = 1000
+    ) =>
+        await support.RunAsync(
+            "cache backup",
+            "Backup failed!",
+            json,
+            async () =>
+            {
+                var profile = support.Validate(usesDownloadThreads: false);
+                var cache = Path.GetFullPath(profile.Cache);
+                var mo2ProfilePath = Path.Join(profile.Gamma, "profiles", profile.Mo2Profile);
+                var modPackMakerList = Path.Join(
+                    mo2ProfilePath,
+                    OfflineArchiveUtility.ModPackMakerListFileName
+                );
+                var modList = Path.Join(mo2ProfilePath, OfflineArchiveUtility.ModListFileName);
+                ValidateBackup(cache, modPackMakerList, modList);
+
+                var gammaVersion = OfflineBackupUtility.GetGammaVersion(
+                    cache,
+                    profile.StalkerGammaRepoBranch
+                );
+                if (gammaVersion is null)
+                {
+                    logger.Warning(
+                        "There's no GAMMA version in {PatchNotes} in {Repo}, so the backup isn't named after one",
+                        OfflineBackupUtility.PatchNotesFileName,
+                        OfflineBackupUtility.GetStalkerGammaRepoPath(cache)
+                    );
+                }
+                var outputPath = OfflineBackupUtility.ResolveOutputPath(
+                    output,
+                    OfflineBackupUtility.GetFileName(gammaVersion, DateTime.Now)
+                );
+                if (File.Exists(outputPath) || Directory.Exists(outputPath))
+                {
+                    throw new CommandValidationException(
+                        $"{outputPath} already exists. Delete it or pass another --output"
+                    );
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+
+                logger.Information(
+                    "Backing up GAMMA {GammaVersion} from {Cache} to {Backup}",
+                    gammaVersion ?? "(unknown version)",
+                    cache,
+                    outputPath
+                );
+                var result = await OfflineBackupUtility.CreateAsync(
+                    cache,
+                    modPackMakerList,
+                    modList,
+                    outputPath,
+                    BackupProgress(outputPath, cache, verbose, json, progressUpdateIntervalMs),
+                    cancellationToken
+                );
+                if (json)
+                {
+                    JsonOutputUtility.WriteOfflineBackup(result.Path, gammaVersion);
+                }
+                logger.Information(
+                    "Backed up {Files} files ({Gb:F1} GB) to {Backup}",
+                    result.Files,
+                    result.Bytes / 1e9,
+                    result.Path
+                );
+                logger.Information(
+                    "Install it with: stalker-gamma full-install --offline-archive-path \"{Backup}\"",
+                    result.Path
+                );
+            }
+        );
+
+    /// <exception cref="CommandValidationException">The cache or lists can't be backed up</exception>
+    private static void ValidateBackup(string cache, string modPackMakerList, string modList)
+    {
+        if (!Directory.Exists(OfflineBackupUtility.GetStalkerGammaRepoPath(cache)))
+        {
+            throw new CommandValidationException(
+                $"{OfflineBackupUtility.GetStalkerGammaRepoPath(cache)} doesn't exist, so {cache} can't be installed offline. Run full-install without --minimal first"
+            );
+        }
+        foreach (var list in new[] { modPackMakerList, modList })
+        {
+            if (!File.Exists(list))
+            {
+                throw new CommandValidationException(
+                    $"{list} doesn't exist. Run full-install first, or check mo2Profile in your profile with 'config info'"
+                );
+            }
+        }
+    }
+
+    private Action<double> BackupProgress(
+        string outputPath,
+        string cache,
+        bool verbose,
+        bool json,
+        long progressUpdateIntervalMs
+    )
+    {
+        var writeProgress = support.GetProgressWriter(verbose, json);
+        var archiveName = Path.GetFileName(outputPath);
+        return ProgressThrottleUtility.Throttle<double>(
+            pct =>
+                writeProgress(
+                    new GammaProgress.GammaInstallProgressEventArgs
+                    {
+                        // the file name is cut off in the progress line, and the path is logged
+                        // before and after
+                        Name = "Offline backup",
+                        ProgressType = GammaProgressType.Archive,
+                        Progress = pct,
+                        Url = "",
+                        ArchiveName = archiveName,
+                        DownloadPath = outputPath,
+                        ExtractPath = cache,
+                        Complete = pct >= 1 ? 1 : 0,
+                        Total = 1,
+                    }
+                ),
+            TimeSpan.FromMilliseconds(progressUpdateIntervalMs)
+        );
+    }
+
     /// <summary>
     /// Check for out-of-date addons that can be pruned.
     /// </summary>

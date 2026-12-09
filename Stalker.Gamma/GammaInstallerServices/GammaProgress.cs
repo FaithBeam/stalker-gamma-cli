@@ -22,6 +22,7 @@ public static class GammaProgressExtensions
                 GammaProgressType.Expand => "Expand",
                 GammaProgressType.CheckMd5 => "Check MD5",
                 GammaProgressType.Skipped => "Skipped",
+                GammaProgressType.Archive => "Archive",
                 _ => throw new ArgumentOutOfRangeException(nameof(e), e, null),
             };
     }
@@ -186,4 +187,9 @@ public enum GammaProgressType
     Expand,
     CheckMd5,
     Skipped,
+
+    /// <summary>
+    /// Writing files into an archive, e.g. an offline backup of the cache
+    /// </summary>
+    Archive,
 }

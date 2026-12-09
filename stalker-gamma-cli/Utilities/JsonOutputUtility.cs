@@ -14,7 +14,7 @@ namespace stalker_gamma_cli.Utilities;
 /// Writes newline-delimited JSON to stdout for commands run with --json so GUI wrappers can parse the output.
 /// Every line is a single JSON object with a "type" of "log", "progress", "updates", "checksum", "prune", "profile", "profiles",
 /// "mo2SelectedProfile", "mo2Profiles", "mods", "mod", "logsFolder",
-/// "hashProgress", "hashArchive", or "result".
+/// "hashProgress", "hashArchive", "offlineBackup", or "result".
 /// </summary>
 public static class JsonOutputUtility
 {
@@ -242,6 +242,14 @@ public static class JsonOutputUtility
             )
         );
 
+    public static void WriteOfflineBackup(string path, string? gammaVersion) =>
+        Console.Out.WriteLine(
+            JsonSerializer.Serialize(
+                new JsonOfflineBackupMessage { Path = path, GammaVersion = gammaVersion },
+                JsonOutputCtx.Default.JsonOfflineBackupMessage
+            )
+        );
+
     public static void WriteResult(string command, int exitCode, string? error) =>
         Console.Out.WriteLine(
             JsonSerializer.Serialize(
@@ -462,6 +470,17 @@ public class JsonHashArchiveMessage
     public required string HashType { get; init; }
 }
 
+public class JsonOfflineBackupMessage
+{
+    public string Type => "offlineBackup";
+    public required string Path { get; init; }
+
+    /// <summary>
+    /// The GAMMA version in the backup's patch notes, or null if they don't have one
+    /// </summary>
+    public required string? GammaVersion { get; init; }
+}
+
 public class JsonResultMessage
 {
     public string Type => "result";
@@ -485,6 +504,7 @@ public class JsonResultMessage
 [JsonSerializable(typeof(JsonLogsFolderMessage))]
 [JsonSerializable(typeof(JsonHashProgressMessage))]
 [JsonSerializable(typeof(JsonHashArchiveMessage))]
+[JsonSerializable(typeof(JsonOfflineBackupMessage))]
 [JsonSerializable(typeof(JsonResultMessage))]
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 public partial class JsonOutputCtx : JsonSerializerContext;
