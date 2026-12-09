@@ -36,6 +36,11 @@ public sealed class FakeGamma : IDisposable
     public string ModList => System.IO.Path.Join(ListsDir, "modlist.txt");
     public string Mods => System.IO.Path.Join(Gamma, "mods");
 
+    /// <summary>
+    /// The version in Stalker_GAMMA's Patchnotes.md
+    /// </summary>
+    public const string Version = "1.2.3";
+
     public const string TeivazFolder =
         "312- Gunslinger Guns for Anomaly - Teivazcz & Gunslinger Team";
 
@@ -177,7 +182,8 @@ public sealed class FakeGamma : IDisposable
             ("G.A.M.M.A/modpack_patches/gamedata/configs/patch.ltx", "patch"),
             ("G.A.M.M.A/modpack_patches/bin/alsoft.ini", "gamma alsoft"),
             ("G.A.M.M.A/modpack_data/modlist.txt", "not extracted"),
-            ("G.A.M.M.A_definition_version.txt", "fake 1.0")
+            ("G.A.M.M.A_definition_version.txt", "fake 1.0"),
+            ("Patchnotes.md", $"# **GAMMA {Version}**\n\n## Engine\n- fake")
         );
         WriteBareRepo(
             "gamma_setup",
