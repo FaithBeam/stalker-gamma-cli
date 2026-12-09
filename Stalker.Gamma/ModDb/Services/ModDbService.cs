@@ -2,8 +2,8 @@ using System.Text.RegularExpressions;
 using Polly;
 using Polly.Retry;
 using Stalker.Gamma.Factories;
-using Stalker.Gamma.Utilities;
 using Stalker.Gamma.Services;
+using Stalker.Gamma.Utilities;
 
 namespace Stalker.Gamma.ModDb.Services;
 

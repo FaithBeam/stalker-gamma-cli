@@ -24,10 +24,7 @@ public class CurlDnsExceptionTests
         var message = CurlDnsException.CreateMessage(CouldntResolve, servers: null);
 
         Assert.Contains(CouldntResolve.Message, message);
-        Assert.Contains(
-            $"$env:STALKER_GAMMA_CURL_DNS_SERVERS = \"1.1.1.1,8.8.8.8\"",
-            message
-        );
+        Assert.Contains($"$env:STALKER_GAMMA_CURL_DNS_SERVERS = \"1.1.1.1,8.8.8.8\"", message);
         Assert.Contains("set STALKER_GAMMA_CURL_DNS_SERVERS=1.1.1.1,8.8.8.8", message);
         Assert.Contains("export STALKER_GAMMA_CURL_DNS_SERVERS=1.1.1.1,8.8.8.8", message);
     }
