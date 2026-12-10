@@ -128,24 +128,34 @@ public static class JsonOutputUtility
         );
 
     public static void WritePrune(IList<FileInfo> archives) =>
+        WritePrune(ToPruneArchives(archives));
+
+    public static void WritePrune(IList<JsonPruneArchive> archives) =>
         Console.Out.WriteLine(
             JsonSerializer.Serialize(
                 new JsonPruneMessage
                 {
                     Count = archives.Count,
-                    TotalBytes = archives.Sum(x => x.Length),
-                    Archives = archives
-                        .Select(x => new JsonPruneArchive
-                        {
-                            Path = x.FullName,
-                            SizeBytes = x.Length,
-                            LastWriteTime = x.LastWriteTime,
-                        })
-                        .ToList(),
+                    TotalBytes = archives.Sum(x => x.SizeBytes),
+                    Archives = archives.ToList(),
                 },
                 JsonOutputCtx.Default.JsonPruneMessage
             )
         );
+
+    /// <summary>
+    /// The archives' details for <see cref="WritePrune(IList{JsonPruneArchive})"/>. Read them
+    /// before deleting the archives, since a deleted FileInfo can't be read.
+    /// </summary>
+    public static List<JsonPruneArchive> ToPruneArchives(IEnumerable<FileInfo> archives) =>
+        archives
+            .Select(x => new JsonPruneArchive
+            {
+                Path = x.FullName,
+                SizeBytes = x.Length,
+                LastWriteTime = x.LastWriteTime,
+            })
+            .ToList();
 
     public static void WriteProfile(string settingsPath, CliProfile profile) =>
         Console.Out.WriteLine(
