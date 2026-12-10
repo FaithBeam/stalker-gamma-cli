@@ -32,6 +32,12 @@ public class UpdateSpecialRepoRecord(ISpecialRepo specialRepo, IReadOnlySet<stri
         : StringComparer.Ordinal;
 
     /// <summary>
+    /// The extension of the files the last extracted commits are written to, next to the repos
+    /// in the downloads folder
+    /// </summary>
+    public const string AppliedCommitExtension = ".applied-commit";
+
+    /// <summary>
     /// The file the sha of the commit that was last extracted from a special repo is written to
     /// </summary>
     public static string GetAppliedCommitPath(IDownloadableRecord specialRepo) =>
@@ -39,7 +45,7 @@ public class UpdateSpecialRepoRecord(ISpecialRepo specialRepo, IReadOnlySet<stri
 
     /// <param name="repoPath">The special repo's bare git repo in the downloads folder</param>
     public static string GetAppliedCommitPath(string repoPath) =>
-        Path.ChangeExtension(repoPath, ".applied-commit");
+        Path.ChangeExtension(repoPath, AppliedCommitExtension);
 
     /// <summary>
     /// The commit whose files are installed: the one update apply last extracted, or else the

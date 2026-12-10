@@ -276,6 +276,47 @@ public class CliTests : IDisposable
     }
 
     [SevenZipFact]
+    public async Task Cache_prune_deletes_old_archives_but_not_update_applys_records()
+    {
+        await CreateProfileAsync();
+        AssertSucceeded(await FullInstallAsync());
+        var downloads = Path.Join(_fake.Gamma, "downloads");
+        // an addon's archive from before it was updated, which the list no longer names
+        var oldArchive = Path.Join(downloads, "simple_addon.1.zip");
+        File.WriteAllText(oldArchive, "old");
+        // what update apply writes for each GAMMA repo once it installs from it
+        var appliedCommit = Path.Join(downloads, "Stalker_GAMMA.applied-commit");
+        File.WriteAllText(appliedCommit, new string('a', 40));
+        // prune refuses a list with an addon whose archive name is only known from ModDB
+        _server.Body = string.Join(
+            '\n',
+            FakeGamma.ListLines.Where(line => !line.Contains("Metadata Addon"))
+        );
+
+        var check = await _cli.RunAsync("cache", "prune", "check", "--json");
+
+        AssertSucceeded(check);
+        Assert.Equal([Path.GetFileName(oldArchive)], PrunedArchiveNames(check));
+
+        var apply = await _cli.RunAsync("cache", "prune", "apply", "--json");
+
+        AssertSucceeded(apply);
+        Assert.Equal([Path.GetFileName(oldArchive)], PrunedArchiveNames(apply));
+        Assert.False(File.Exists(oldArchive));
+        Assert.Equal(new string('a', 40), File.ReadAllText(appliedCommit));
+        Assert.True(File.Exists(Path.Join(downloads, "simple_addon.zip")));
+    }
+
+    private static List<string> PrunedArchiveNames(CliResult result) =>
+        result
+            .MessagesOfType("prune")
+            .Single()
+            .GetProperty("archives")
+            .EnumerateArray()
+            .Select(x => Path.GetFileName(x.GetProperty("path").GetString()!))
+            .ToList();
+
+    [SevenZipFact]
     public async Task Mo2_mod_commands_edit_the_installed_modlist()
     {
         await CreateProfileAsync();

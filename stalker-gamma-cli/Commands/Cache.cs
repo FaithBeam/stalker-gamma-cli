@@ -5,6 +5,7 @@ using stalker_gamma_cli.Services;
 using stalker_gamma_cli.Utilities;
 using Stalker.Gamma.Factories;
 using Stalker.Gamma.GammaInstallerServices;
+using Stalker.Gamma.GammaInstallerServices.SpecialRepos;
 using Stalker.Gamma.Models;
 using Stalker.Gamma.ModOrganizer.DownloadModOrganizer;
 
@@ -230,6 +231,13 @@ public abstract class PruneLogic(
         var localAddons = new DirectoryInfo(gammaDownloadsPath)
             .GetFiles()
             .Where(local => _ignoreAddons.All(ignore => !local.Name.Contains(ignore)))
+            // update apply's record of the commit it installed from each GAMMA repo, not an addon
+            .Where(local =>
+                !local.Name.EndsWith(
+                    UpdateSpecialRepoRecord.AppliedCommitExtension,
+                    StringComparison.OrdinalIgnoreCase
+                )
+            )
             .OrderBy(x => x.Name)
             .ToList();
         var addonArchivesToDelete = localAddons
@@ -338,6 +346,8 @@ public class PruneApply(
     )
     {
         var mbToReclaim = MbToReclaim(addonArchivesToDelete);
+        // read before deleting, since a deleted FileInfo can't be read
+        var pruned = JsonOutputUtility.ToPruneArchives(addonArchivesToDelete);
 
         foreach (var archive in addonArchivesToDelete)
         {
@@ -347,7 +357,7 @@ public class PruneApply(
 
         if (Json)
         {
-            JsonOutputUtility.WritePrune(addonArchivesToDelete);
+            JsonOutputUtility.WritePrune(pruned);
         }
 
         Logger.Information("Reclaimed {Mb} MB", mbToReclaim);
