@@ -64,9 +64,7 @@ public class ModDbRecord(
             }
         }
         catch (Exception e)
-            when (e is not CloudflareChallengeException
-                && !cancellationToken.IsCancellationRequested
-            )
+            when (e is not StopInstallException && !cancellationToken.IsCancellationRequested)
         {
             throw new ModDbRecordException(
                 $"""

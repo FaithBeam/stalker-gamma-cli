@@ -260,6 +260,7 @@ internal static partial class LibCurl
     internal const int CURLOPT_LOW_SPEED_TIME = 20;
     internal const int CURLOPT_COOKIE = 10022;
     internal const int CURLOPT_HTTPHEADER = 10023;
+    internal const int CURLOPT_DNS_SERVERS = 10211;
     internal const long CURL_HTTP_VERSION_3 = 30;
     internal const int CURLINFO_HTTP_VERSION = 0x200000 + 46;
     internal const int CURLINFO_RESPONSE_CODE = 0x200000 + 2;

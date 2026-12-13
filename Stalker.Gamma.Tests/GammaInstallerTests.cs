@@ -1,6 +1,7 @@
 using Stalker.Gamma.GammaInstallerServices.GammaInstaller;
 using Stalker.Gamma.ModDb.Services;
 using Stalker.Gamma.Models;
+using Stalker.Gamma.Services;
 
 namespace Stalker.Gamma.Tests;
 
@@ -119,6 +120,24 @@ public class GammaInstallerTests
 
         await Assert.ThrowsAsync<CloudflareChallengeException>(() =>
             GammaInstaller.RetryBrokenAddonsAsync([challenged, next], minimal: false, default)
+        );
+
+        Assert.False(next.Extracted);
+    }
+
+    [Fact]
+    public async Task Dns_failure_stops_the_retries()
+    {
+        var unresolved = new FakeRecord("Unresolved")
+        {
+            DownloadError = new CurlDnsException(
+                new LibCurlImpersonate.CurlException(6, "https://www.moddb.com", "unresolved")
+            ),
+        };
+        var next = new FakeRecord("Next");
+
+        await Assert.ThrowsAsync<CurlDnsException>(() =>
+            GammaInstaller.RetryBrokenAddonsAsync([unresolved, next], minimal: false, default)
         );
 
         Assert.False(next.Extracted);

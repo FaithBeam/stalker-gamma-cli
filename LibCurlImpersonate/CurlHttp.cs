@@ -77,6 +77,7 @@ public static class CurlHttp
             LibCurl.curl_easy_setopt_long(handle, LibCurl.CURLOPT_FOLLOWLOCATION, 1L);
             LibCurl.curl_easy_setopt_str(handle, LibCurl.CURLOPT_CAINFO, PathToCacert);
             ApplyTimeouts(handle);
+            ApplyDnsServers(handle);
             LibCurl.curl_easy_setopt_ptr(handle, LibCurl.CURLOPT_ERRORBUFFER, errBuf);
             if (http3)
                 LibCurl.curl_easy_setopt_long(
@@ -140,6 +141,7 @@ public static class CurlHttp
             LibCurl.curl_easy_setopt_long(handle, LibCurl.CURLOPT_NOBODY, 1L);
             LibCurl.curl_easy_setopt_str(handle, LibCurl.CURLOPT_CAINFO, PathToCacert);
             ApplyTimeouts(handle);
+            ApplyDnsServers(handle);
             LibCurl.curl_easy_setopt_ptr(handle, LibCurl.CURLOPT_ERRORBUFFER, errBuf);
             if (http3)
                 LibCurl.curl_easy_setopt_long(
@@ -210,6 +212,25 @@ public static class CurlHttp
             LibCurl.CURLOPT_LOW_SPEED_TIME,
             (long)StallTimeout.TotalSeconds
         );
+    }
+
+    /// <summary>
+    /// Resolves hosts with <see cref="CurlDns.Servers" /> instead of the system's resolver when set.
+    /// Needs a libcurl built with c-ares, as curl-impersonate's releases are.
+    /// </summary>
+    private static void ApplyDnsServers(IntPtr handle)
+    {
+        if (CurlDns.Servers is not { } servers)
+            return;
+        var code = LibCurl.curl_easy_setopt_str(handle, LibCurl.CURLOPT_DNS_SERVERS, servers);
+        if (code == LibCurl.CURLE_NOT_BUILT_IN)
+            throw new InvalidOperationException(
+                "This libcurl-impersonate wasn't built with c-ares, so it can't use custom DNS servers"
+            );
+        if (code != LibCurl.CURLE_OK)
+            throw new InvalidOperationException(
+                $"curl rejected the DNS servers \"{servers}\": {Marshal.PtrToStringUTF8(LibCurl.curl_easy_strerror(code))}"
+            );
     }
 
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(30);

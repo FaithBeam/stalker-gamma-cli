@@ -378,7 +378,7 @@ public class GammaInstaller(
 
     /// <summary>
     /// Runs the work concurrently. The first failure cancels the rest, so a broken special repo or
-    /// a Cloudflare challenge stops the install right away instead of after every addon downloads.
+    /// a Cloudflare challenge or DNS failure stops the install right away instead of after every addon downloads.
     /// </summary>
     internal static async Task RunBatchAsync(
         CancellationToken cancellationToken,
@@ -447,9 +447,9 @@ public class GammaInstaller(
                     brokenAddon.DeleteArchive();
                 }
             }
-            // a challenge fails every ModDB addon the same way, so there's no point going on
+            // a challenge or DNS failure fails every ModDB addon the same way, so there's no point going on
             catch (Exception e)
-                when (e is not CloudflareChallengeException and not OperationCanceledException)
+                when (e is not StopInstallException and not OperationCanceledException)
             {
                 failures.Add((brokenAddon.Name, e));
             }
@@ -707,7 +707,7 @@ public class GammaInstaller(
                     }
                 }
                 catch (Exception e)
-                    when (e is not CloudflareChallengeException and not OperationCanceledException)
+                    when (e is not StopInstallException and not OperationCanceledException)
                 {
                     gammaProgress.OnWarning(
                         new GammaProgress.GammaInstallWarningEventArgs
