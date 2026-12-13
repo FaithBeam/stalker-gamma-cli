@@ -123,6 +123,7 @@ public class CliTests : IDisposable
     [InlineData("anomaly", "install")]
     [InlineData("anomaly", "check")]
     [InlineData("cache", "prune", "check")]
+    [InlineData("cache", "backup")]
     public async Task Commands_that_need_a_profile_fail_without_one(params string[] command)
     {
         var result = await _cli.RunAsync([.. command, "--json"]);
@@ -273,6 +274,91 @@ public class CliTests : IDisposable
         );
         Assert.Equal("mo2", File.ReadAllText(Path.Join(_fake.Gamma, "ModOrganizer.exe")));
         Assert.False(File.Exists(resumePath));
+    }
+
+    [SevenZipFact]
+    public async Task Cache_backup_installs_offline_after_the_install_is_gone()
+    {
+        await CreateProfileAsync();
+        AssertSucceeded(await FullInstallAsync());
+        // a change to the installed modlist is what the backup installs
+        AssertSucceeded(
+            await _cli.RunAsync("mo2", "mod", "disable", "2- Simple Addon - Author A", "--json")
+        );
+        var backups = Path.Join(_fake.Root, "backups");
+        Directory.CreateDirectory(backups);
+
+        var backup = await _cli.RunAsync("cache", "backup", "--output", backups, "--json");
+
+        AssertSucceeded(backup);
+        var message = backup.MessagesOfType("offlineBackup").Single();
+        Assert.Equal(FakeGamma.Version, message.GetProperty("gammaVersion").GetString());
+        var path = message.GetProperty("path").GetString()!;
+        Assert.Equal(
+            Path.Join(
+                backups,
+                $"stalker-gamma-{FakeGamma.Version}-cache.{DateTime.Now:yyyy-MM-dd}.tar"
+            ),
+            path
+        );
+        Assert.Equal([path], Directory.GetFiles(backups));
+        Assert.Equal(
+            1,
+            backup.MessagesOfType("progress").Last().GetProperty("progress").GetDouble()
+        );
+
+        // a second backup the same day doesn't overwrite the first
+        var again = await _cli.RunAsync("cache", "backup", "--output", backups, "--json");
+        Assert.Equal(1, again.ExitCode);
+        Assert.Contains("already exists", again.Result.GetProperty("error").GetString());
+
+        DeleteFolder(_fake.Gamma);
+        DeleteFolder(_fake.Cache);
+        DeleteFolder(_fake.Anomaly);
+
+        var install = await _cli.RunAsync("full-install", "--offline-archive-path", path, "--json");
+
+        AssertSucceeded(install);
+        Assert.Equal(
+            "core",
+            File.ReadAllText(_fake.ModFile("G.A.M.M.A. Core", "gamedata", "configs", "core.ltx"))
+        );
+        Assert.Equal(
+            "simple",
+            File.ReadAllText(
+                _fake.ModFile("2- Simple Addon - Author A", "gamedata", "scripts", "simple.script")
+            )
+        );
+        Assert.Contains("-2- Simple Addon - Author A", File.ReadAllLines(ModList));
+    }
+
+    [SevenZipFact]
+    public async Task Cache_backup_of_a_minimal_install_is_an_error()
+    {
+        await CreateProfileAsync();
+        AssertSucceeded(await FullInstallAsync("--minimal"));
+
+        var result = await _cli.RunAsync("cache", "backup", "--output", _fake.Root, "--json");
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("--minimal", result.Result.GetProperty("error").GetString());
+        Assert.Empty(Directory.EnumerateFiles(_fake.Root, "*.tar*"));
+    }
+
+    private static void DeleteFolder(string path)
+    {
+        if (!Directory.Exists(path))
+        {
+            return;
+        }
+        // git writes its objects read-only, which Windows won't delete
+        foreach (
+            var file in new DirectoryInfo(path).EnumerateFiles("*", SearchOption.AllDirectories)
+        )
+        {
+            file.IsReadOnly = false;
+        }
+        Directory.Delete(path, true);
     }
 
     [SevenZipFact]

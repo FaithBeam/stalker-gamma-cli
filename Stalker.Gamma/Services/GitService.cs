@@ -223,6 +223,42 @@ public partial class GitService
     }
 
     /// <summary>
+    /// The text of a file at the top of the commit <see cref="ExtractAsync"/> extracts for a
+    /// branch, matching its name ignoring case
+    /// </summary>
+    /// <returns>The file's text, or null when the commit has no such file</returns>
+    public static string? ReadRootFile(string pathToRepo, string branch, string fileName)
+    {
+        try
+        {
+            using var repo = new Repository(pathToRepo);
+            var commit =
+                LookupCommit(repo, branch)
+                ?? throw new InvalidOperationException($"{branch} isn't in the repo");
+            return commit
+                .Tree.Where(entry =>
+                    entry.TargetType == TreeEntryTargetType.Blob
+                    && string.Equals(entry.Name, fileName, StringComparison.OrdinalIgnoreCase)
+                )
+                .Select(entry => ((Blob)entry.Target).GetContentText())
+                .FirstOrDefault();
+        }
+        catch (Exception e)
+        {
+            throw new GitUtilityException(
+                $"""
+                Error reading file
+                Path to repo: {pathToRepo}
+                Branch: {branch}
+                File: {fileName}
+                Exception Message: {e.Message}
+                """,
+                e
+            );
+        }
+    }
+
+    /// <summary>
     /// The sha of the commit a branch or tag is at in the repo at <paramref name="url"/>,
     /// like <c>git ls-remote</c>, or null if it has neither. A full commit sha is returned as
     /// is, because it never moves.
