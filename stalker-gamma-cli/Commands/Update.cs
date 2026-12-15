@@ -331,6 +331,7 @@ public class UpdateCmds(
             ApplyResumeCommand,
             "Update failed!",
             json,
+            successMessage: "Update finished",
             progressReporting: support.ReportProgress(
                 gammaInstaller.Progress,
                 verbose,
@@ -377,7 +378,6 @@ public class UpdateCmds(
                 gammaInstaller.BuildUpdateSpecialRepoRecords(updateArgs);
                 await gammaInstaller.InstallAsync(updateArgs);
                 ResumeUtility.Delete(gamma);
-                logger.Information("Update finished");
             },
             onFailure: () =>
             {

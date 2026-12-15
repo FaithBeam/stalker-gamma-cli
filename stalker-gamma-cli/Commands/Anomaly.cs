@@ -53,6 +53,7 @@ public class AnomalyInstallCmd(
             InstallCommand,
             "Anomaly install failed!",
             json,
+            successMessage: "Anomaly install complete",
             progressReporting: support.ReportProgress(
                 gammaProgress,
                 verbose,
@@ -82,7 +83,6 @@ public class AnomalyInstallCmd(
                     anomalyInstaller.ExtractedFiles,
                     cancellationToken
                 );
-                logger.Information("Anomaly install complete");
             }
         );
     }

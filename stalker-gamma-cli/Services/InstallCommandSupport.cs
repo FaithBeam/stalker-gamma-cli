@@ -145,16 +145,18 @@ public class InstallCommandSupport(
     /// <param name="failureMessage">Logged when it fails, e.g. Install failed!</param>
     /// <param name="onFailure">Runs after a failure is logged, e.g. to save what to resume</param>
     /// <param name="progressReporting">
-    /// From <see cref="ReportProgress"/>. It's disposed before the result message so no progress
-    /// is written after it.
+    /// From <see cref="ReportProgress"/>. It's disposed before the success and result messages so no
+    /// progress is written after them.
     /// </param>
+    /// <param name="successMessage">Logged when it succeeds, e.g. Install finished</param>
     public async Task<int> RunAsync(
         string command,
         string failureMessage,
         bool json,
         Func<Task> action,
         Action? onFailure = null,
-        IDisposable? progressReporting = null
+        IDisposable? progressReporting = null,
+        string? successMessage = null
     )
     {
         string? error = null;
@@ -188,6 +190,10 @@ public class InstallCommandSupport(
             );
             onFailure?.Invoke();
             error = failure.Message;
+        }
+        else if (error is null && successMessage is not null)
+        {
+            logger.Information("{SuccessMessage}", successMessage);
         }
 
         var statusCode = error is null ? 0 : 1;
