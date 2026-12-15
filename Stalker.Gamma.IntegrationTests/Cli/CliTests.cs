@@ -48,6 +48,9 @@ public class CliTests : IDisposable
                 Relative(_fake.Cache),
                 "--mod-pack-maker-url",
                 _server.Url,
+                // what update apply installs as modlist.txt, which none of its tests look at
+                "--mod-list-url",
+                _server.Url,
                 // update check compares the installed repos with these local folders
                 "--gamma-setup-repo-url",
                 _fake.RepoPath("gamma_setup"),
@@ -517,6 +520,69 @@ public class CliTests : IDisposable
         Assert.Empty(Updates(result));
         var warning = Assert.Single(Warnings(result));
         Assert.StartsWith("Unable to check Stalker_GAMMA for updates", warning);
+    }
+
+    [SevenZipFact]
+    public async Task Update_apply_leaves_an_installed_mod_organizer_alone()
+    {
+        await CreateProfileAsync();
+        AssertSucceeded(await FullInstallAsync());
+        SetOrigins();
+        // extracting Mod Organizer deletes the folders it has, with what the user put there
+        var userPlugin = Path.Join(_fake.Gamma, "plugins", "user_plugin.py");
+        File.WriteAllText(userPlugin, "user");
+        // and it would have to be downloaded again
+        File.Delete(Path.Join(_fake.Gamma, "downloads", "ModOrganizer.v2.5.2.7z"));
+        _fake.AddUpstreamCommit(
+            "Stalker_GAMMA",
+            "G.A.M.M.A/modpack_addons/G.A.M.M.A. Core/gamedata/configs/new.ltx",
+            "new"
+        );
+
+        var result = await _cli.RunAsync("update", "apply", "--json");
+
+        AssertSucceeded(result);
+        Assert.Equal("user", File.ReadAllText(userPlugin));
+        Assert.Equal("mo2", File.ReadAllText(Path.Join(_fake.Gamma, "ModOrganizer.exe")));
+        Assert.Equal(
+            "new",
+            File.ReadAllText(_fake.ModFile("G.A.M.M.A. Core", "gamedata", "configs", "new.ltx"))
+        );
+        var progress = result.MessagesOfType("progress").ToList();
+        Assert.Equal(
+            ["Skipped"],
+            progress
+                .Where(x => x.GetProperty("name").GetString() == "ModOrganizer")
+                .Select(x => x.GetProperty("operation").GetString())
+                .Distinct()
+        );
+        // it still counts as done
+        Assert.Equal(
+            progress[^1].GetProperty("total").GetInt32(),
+            progress[^1].GetProperty("complete").GetInt32()
+        );
+    }
+
+    /// <summary>
+    /// Points the installed repos at the fixture's, like the remotes real clones have
+    /// </summary>
+    private void SetOrigins()
+    {
+        foreach (
+            var name in new[]
+            {
+                "Stalker_GAMMA",
+                "gamma_setup",
+                "gamma_large_files_v2",
+                "teivaz_anomaly_gunslinger",
+            }
+        )
+        {
+            using var repo = new LibGit2Sharp.Repository(
+                Path.Join(_fake.Gamma, "downloads", $"{name}.git")
+            );
+            repo.Network.Remotes.Add("origin", _fake.RepoPath(name));
+        }
     }
 
     [SevenZipFact]

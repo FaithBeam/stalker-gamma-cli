@@ -8,6 +8,11 @@ public class GammaInstallerArgs
     public required string Gamma { get; set; }
     public required string Cache { get; set; }
     public string? Mo2Version { get; set; }
+
+    /// <summary>
+    /// Leave Mod Organizer alone when <see cref="Mo2Version"/> is already installed
+    /// </summary>
+    public bool SkipInstalledModOrganizer { get; set; }
     public bool DownloadGithubArchives { get; set; } = true;
     public bool SkipExtractOnHashMatch { get; set; }
     public CancellationToken CancellationToken { get; set; } = CancellationToken.None;

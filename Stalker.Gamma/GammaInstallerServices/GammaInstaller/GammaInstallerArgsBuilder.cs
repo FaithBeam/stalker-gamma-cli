@@ -6,6 +6,7 @@ public class GammaInstallerArgsBuilder(string anomaly, string gamma, string cach
 {
     private bool _downloadGithubArchives = true;
     private bool _skipExtractOnHashMatch;
+    private bool _skipInstalledModOrganizer;
     private IList<IDownloadableRecord> _groupedAddonRecords = [];
     private IDownloadableRecord? _anomalyRecord;
     private CancellationToken _cancellationToken = CancellationToken.None;
@@ -34,6 +35,12 @@ public class GammaInstallerArgsBuilder(string anomaly, string gamma, string cach
     public GammaInstallerArgsBuilder WithSkipExtractOnHashMatch(bool value = true)
     {
         _skipExtractOnHashMatch = value;
+        return this;
+    }
+
+    public GammaInstallerArgsBuilder WithSkipInstalledModOrganizer(bool value = true)
+    {
+        _skipInstalledModOrganizer = value;
         return this;
     }
 
@@ -111,6 +118,7 @@ public class GammaInstallerArgsBuilder(string anomaly, string gamma, string cach
             Cache = cache,
             DownloadGithubArchives = _downloadGithubArchives,
             SkipExtractOnHashMatch = _skipExtractOnHashMatch,
+            SkipInstalledModOrganizer = _skipInstalledModOrganizer,
             CancellationToken = _cancellationToken,
             Mo2Profile = _mo2Profile,
             Minimal = _minimal,

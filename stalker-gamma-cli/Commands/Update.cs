@@ -371,6 +371,7 @@ public class UpdateCmds(
                     .WithPreserveMcmSettings(preserveMcmSettings)
                     .WithUseStalkerGammaServerUrl(stalkerGammaServerUrl)
                     .WithResumeState(resumeState)
+                    .WithSkipInstalledModOrganizer()
                     .Build();
                 updateArgs.GroupedAddonRecords =
                     await gammaInstaller.BuildUpdateGroupedAddonRecordsAsync(updateArgs);
