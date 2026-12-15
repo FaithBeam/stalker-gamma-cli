@@ -270,28 +270,21 @@ public class GammaInstaller(
             ? [args.AnomalyRecord, .. args.GroupedAddonRecords]
             : [.. args.GroupedAddonRecords];
 
+        var modOrganizer = new ModOrganizerRecord(
+            DownloadModOrganizerService,
+            gammaProgress,
+            args.Mo2Version,
+            args.Cache,
+            args.Gamma
+        );
+
         ConcurrentBag<IDownloadableRecord> brokenAddons = [];
         await RunBatchAsync(
             args.CancellationToken,
             [
                 ct => ProcessAddonsAsync(mainBatchRecords, brokenAddons, args.Minimal, ct),
                 // it only replaces its own files in the GAMMA folder, which nothing else writes to
-                async ct =>
-                {
-                    await InstallModOrganizerAsync(args, ct);
-                    if (args.Minimal)
-                    {
-                        DownloadModOrganizerService.DeleteArchive(args.Cache);
-                    }
-                    gammaProgress.IncrementCompletedMods(
-                        global::Stalker
-                            .Gamma
-                            .ModOrganizer
-                            .DownloadModOrganizer
-                            .DownloadModOrganizerService
-                            .ProgressName
-                    );
-                },
+                ct => ProcessModOrganizerAsync(modOrganizer, brokenAddons, args.Minimal, ct),
                 .. specialRepos.Select<IDownloadableRecord, Func<CancellationToken, Task>>(record =>
                     ct =>
                         DownloadSpecialRepoAsync(
@@ -525,24 +518,16 @@ public class GammaInstaller(
         await record.ExpandFilesAsync(cancellationToken);
     }
 
-    protected virtual async Task InstallModOrganizerAsync(
-        GammaInstallerArgs args,
+    /// <summary>
+    /// Installs Mod Organizer. Like an addon, it's retried after the others when it fails,
+    /// instead of cancelling them.
+    /// </summary>
+    protected virtual Task ProcessModOrganizerAsync(
+        IDownloadableRecord modOrganizer,
+        ConcurrentBag<IDownloadableRecord> brokenAddons,
+        bool minimal,
         CancellationToken cancellationToken
-    )
-    {
-        await DownloadModOrganizerService.DownloadAsync(
-            cachePath: args.Cache,
-            extractPath: args.Gamma,
-            version: args.Mo2Version!,
-            cancellationToken: cancellationToken
-        );
-        await DownloadModOrganizerService.ExtractAsync(
-            version: args.Mo2Version!,
-            cachePath: args.Cache,
-            extractPath: args.Gamma,
-            cancellationToken: cancellationToken
-        );
-    }
+    ) => ProcessAddonsAsync([modOrganizer], brokenAddons, minimal, cancellationToken);
 
     /// <summary>
     /// The modlist.txt to install, from --mod-list-path or else the profile's url, or null to keep

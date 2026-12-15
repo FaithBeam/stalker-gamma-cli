@@ -55,7 +55,7 @@ public class DownloadModOrganizerService(
         Directory.CreateDirectory(cachePath);
         Directory.CreateDirectory(extractPath);
 
-        var mo2ArchivePath = Path.Join(cachePath, $"ModOrganizer.{version}.7z");
+        var mo2ArchivePath = GetArchivePath(cachePath, version);
         if (!File.Exists(mo2ArchivePath))
         {
             throw new DownloadModOrganizerException($"Archive {mo2ArchivePath} not found");
@@ -165,6 +165,12 @@ public class DownloadModOrganizerService(
         }
     }
 
+    /// <summary>
+    /// Downloads the release's archive to <paramref name="cachePath"/> unless it's already there.
+    /// The releases GAMMA uses have a known url and MD5, so GitHub's API, which is rate limited,
+    /// is only asked about other ones.
+    /// </summary>
+    /// <exception cref="DownloadModOrganizerException">It couldn't be downloaded</exception>
     public async Task DownloadAsync(
         string version = ModOrganizerRelease.Version,
         string cachePath = "",
@@ -176,158 +182,115 @@ public class DownloadModOrganizerService(
         Directory.CreateDirectory(cachePath);
         Directory.CreateDirectory(extractPath);
 
-        var hc = hcf.CreateClient("dlAddon");
-        var getReleaseByTagResponse = await hc.GetAsync(
-            $"https://api.github.com/repos/ModOrganizer2/modorganizer/releases/tags/{version}",
-            cancellationToken
-        );
-        var getReleaseByTag =
-            await JsonSerializer.DeserializeAsync<Entities.Github.GetReleaseByTag>(
-                await getReleaseByTagResponse.Content.ReadAsStreamAsync(cancellationToken),
-                jsonTypeInfo: GetReleaseByTagCtx.Default.GetReleaseByTag,
-                cancellationToken
-            );
-        var dlUrl = getReleaseByTag
-            ?.Assets?.FirstOrDefault(x =>
-                x.Name == $"Mod.Organizer-{(version.StartsWith('v') ? version[1..] : version)}.7z"
+        var mo2ArchivePath = GetArchivePath(cachePath, version);
+        var expectedMd5 = version switch
+        {
+            "v2.4.4" => settings.ModOrganizer244Md5,
+            "v2.5.2" => settings.ModOrganizer252Md5,
+            _ => null,
+        };
+        var url = expectedMd5 is null
+            ? $"https://api.github.com/repos/ModOrganizer2/modorganizer/releases/tags/{version}"
+            : $"https://github.com/ModOrganizer2/modorganizer/releases/download/{version}/{GetAssetName(version)}";
+
+        try
+        {
+            if (
+                File.Exists(mo2ArchivePath)
+                && (
+                    expectedMd5 is null
+                    || await HashUtils.HashFile(
+                        mo2ArchivePath,
+                        HashAlgorithmName.MD5,
+                        pct => OnProgress(GammaProgressType.CheckMd5, pct),
+                        cancellationToken
+                    ) == expectedMd5
+                )
             )
-            ?.BrowserDownloadUrl;
-        if (string.IsNullOrWhiteSpace(dlUrl))
-        {
-            return;
-        }
-
-        var mo2ArchivePath = Path.Join(cachePath, $"ModOrganizer.{getReleaseByTag!.Name!}.7z");
-
-        if (File.Exists(mo2ArchivePath))
-        {
-            switch (version)
             {
-                case "v2.4.4":
-                    if (
-                        await HashUtils.HashFile(
-                            mo2ArchivePath,
-                            HashAlgorithmName.MD5,
-                            pct =>
-                                gammaProgress.OnProgressChanged(
-                                    new GammaProgress.GammaInstallProgressEventArgs
-                                    {
-                                        Name = ProgressName,
-                                        ProgressType = GammaProgressType.CheckMd5,
-                                        Progress = pct,
-                                        Url = dlUrl,
-                                        ArchiveName = Path.GetFileName(mo2ArchivePath),
-                                        DownloadPath = cachePath,
-                                        ExtractPath = mo2ArchivePath,
-                                    }
-                                ),
-                            cancellationToken
-                        ) != settings.ModOrganizer244Md5
-                    )
-                    {
-                        await DownloadFileFast.DownloadAsync(
-                            hc,
-                            dlUrl,
-                            mo2ArchivePath,
-                            onProgress: p =>
-                                gammaProgress.OnProgressChanged(
-                                    new GammaProgress.GammaInstallProgressEventArgs
-                                    {
-                                        Name = ProgressName,
-                                        ProgressType = GammaProgressType.Download,
-                                        Progress = p.Percent,
-                                        BytesDownloaded = p.BytesRead,
-                                        TotalBytes = p.TotalBytes,
-                                        Url = dlUrl,
-                                        ArchiveName = Path.GetFileName(mo2ArchivePath),
-                                        DownloadPath = cachePath,
-                                        ExtractPath = mo2ArchivePath,
-                                    }
-                                ),
-                            cancellationToken
-                        );
-                    }
-
-                    break;
-                case "v2.5.2":
-                    if (
-                        await HashUtils.HashFile(
-                            mo2ArchivePath,
-                            HashAlgorithmName.MD5,
-                            pct =>
-                                gammaProgress.OnProgressChanged(
-                                    new GammaProgress.GammaInstallProgressEventArgs
-                                    {
-                                        Name = ProgressName,
-                                        ProgressType = GammaProgressType.CheckMd5,
-                                        Progress = pct,
-                                        Url = dlUrl,
-                                        ArchiveName = Path.GetFileName(mo2ArchivePath),
-                                        DownloadPath = cachePath,
-                                        ExtractPath = mo2ArchivePath,
-                                    }
-                                ),
-                            cancellationToken
-                        ) != settings.ModOrganizer252Md5
-                    )
-                    {
-                        await DownloadFileFast.DownloadAsync(
-                            hc,
-                            dlUrl,
-                            mo2ArchivePath,
-                            onProgress: p =>
-                                gammaProgress.OnProgressChanged(
-                                    new GammaProgress.GammaInstallProgressEventArgs
-                                    {
-                                        Name = ProgressName,
-                                        ProgressType = GammaProgressType.Download,
-                                        Progress = p.Percent,
-                                        BytesDownloaded = p.BytesRead,
-                                        TotalBytes = p.TotalBytes,
-                                        Url = dlUrl,
-                                        ArchiveName = Path.GetFileName(mo2ArchivePath),
-                                        DownloadPath = cachePath,
-                                        ExtractPath = mo2ArchivePath,
-                                    }
-                                ),
-                            cancellationToken
-                        );
-                    }
-                    break;
+                return;
             }
-        }
-        else
-        {
+
+            var hc = hcf.CreateClient("dlAddon");
+            if (expectedMd5 is null)
+            {
+                url = await GetDownloadUrlAsync(hc, url, version, cancellationToken);
+            }
+
             await DownloadFileFast.DownloadAsync(
                 hc,
-                dlUrl,
+                url,
                 mo2ArchivePath,
-                onProgress: p =>
-                    gammaProgress.OnProgressChanged(
-                        new GammaProgress.GammaInstallProgressEventArgs
-                        {
-                            Name = ProgressName,
-                            ProgressType = GammaProgressType.Download,
-                            Progress = p.Percent,
-                            BytesDownloaded = p.BytesRead,
-                            TotalBytes = p.TotalBytes,
-                            Url = dlUrl,
-                            ArchiveName = Path.GetFileName(mo2ArchivePath),
-                            DownloadPath = cachePath,
-                            ExtractPath = mo2ArchivePath,
-                        }
-                    ),
-                cancellationToken
+                onProgress: p => OnProgress(GammaProgressType.Download, p.Percent, p),
+                cancellationToken,
+                expectedMd5: expectedMd5
             );
         }
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new DownloadModOrganizerException(
+                $"""
+                Error downloading Mod Organizer {version}
+                Url: {url}
+                Exception Message: {e.Message}
+                """,
+                e
+            );
+        }
+
+        void OnProgress(GammaProgressType type, double? pct, DownloadProgress? download = null) =>
+            gammaProgress.OnProgressChanged(
+                new GammaProgress.GammaInstallProgressEventArgs
+                {
+                    Name = ProgressName,
+                    ProgressType = type,
+                    Progress = pct,
+                    BytesDownloaded = download?.BytesRead,
+                    TotalBytes = download?.TotalBytes,
+                    Url = url,
+                    ArchiveName = Path.GetFileName(mo2ArchivePath),
+                    DownloadPath = cachePath,
+                    ExtractPath = mo2ArchivePath,
+                }
+            );
     }
+
+    /// <summary>
+    /// Asks GitHub's API for the url of the release's archive
+    /// </summary>
+    private static async Task<string> GetDownloadUrlAsync(
+        HttpClient hc,
+        string releaseUrl,
+        string version,
+        CancellationToken cancellationToken
+    )
+    {
+        using var response = await hc.GetAsync(releaseUrl, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        var release = await JsonSerializer.DeserializeAsync(
+            await response.Content.ReadAsStreamAsync(cancellationToken),
+            jsonTypeInfo: GetReleaseByTagCtx.Default.GetReleaseByTag,
+            cancellationToken
+        );
+        var assetName = GetAssetName(version);
+        var url = release?.Assets?.FirstOrDefault(x => x.Name == assetName)?.BrowserDownloadUrl;
+        return string.IsNullOrWhiteSpace(url)
+            ? throw new DownloadModOrganizerException($"The release has no {assetName}")
+            : url;
+    }
+
+    private static string GetAssetName(string version) =>
+        $"Mod.Organizer-{(version.StartsWith('v') ? version[1..] : version)}.7z";
+
+    internal static string GetArchivePath(string cachePath, string version) =>
+        Path.Join(cachePath, $"ModOrganizer.{version}.7z");
 
     public void DeleteArchive(string cachePath = "")
     {
         List<string> versions = ["v2.5.2", "v2.4.4"];
         foreach (var version in versions)
         {
-            var mo2ArchivePath = Path.Join(cachePath, $"ModOrganizer.{version}.7z");
+            var mo2ArchivePath = GetArchivePath(cachePath, version);
             if (File.Exists(mo2ArchivePath))
             {
                 File.Delete(mo2ArchivePath);

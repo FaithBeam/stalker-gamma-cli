@@ -54,18 +54,22 @@ public class OfflineGammaInstaller(
     ) => await record.ExpandFilesAsync(cancellationToken);
 
     /// <summary>
-    /// Mod Organizer's archive is already in the cache
+    /// Mod Organizer's archive is already in the cache. Without it the install fails right away,
+    /// since retrying wouldn't help.
     /// </summary>
-    protected override async Task InstallModOrganizerAsync(
-        GammaInstallerArgs args,
+    protected override async Task ProcessModOrganizerAsync(
+        IDownloadableRecord modOrganizer,
+        ConcurrentBag<IDownloadableRecord> brokenAddons,
+        bool minimal,
         CancellationToken cancellationToken
-    ) =>
-        await DownloadModOrganizerService.ExtractAsync(
-            version: args.Mo2Version!,
-            cachePath: args.Cache,
-            extractPath: args.Gamma,
-            cancellationToken: cancellationToken
-        );
+    )
+    {
+        await modOrganizer.ExtractAsync(cancellationToken);
+        if (minimal)
+        {
+            modOrganizer.DeleteArchive();
+        }
+    }
 
     /// <summary>
     /// Only the modlist.txt from the offline archive or --mod-list-path, never the profile's url
