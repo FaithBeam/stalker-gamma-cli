@@ -275,7 +275,8 @@ public class GammaInstaller(
             gammaProgress,
             args.Mo2Version,
             args.Cache,
-            args.Gamma
+            args.Gamma,
+            args.SkipInstalledModOrganizer
         );
 
         ConcurrentBag<IDownloadableRecord> brokenAddons = [];

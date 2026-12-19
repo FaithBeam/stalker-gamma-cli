@@ -106,6 +106,9 @@ public class ModOrganizerRetryTests : IDisposable
             return Task.CompletedTask;
         }
 
+        public bool IsInstalled(string version, string extractPath) =>
+            inner.IsInstalled(version, extractPath);
+
         public void DeleteArchive(string cachePath) => inner.DeleteArchive(cachePath);
 
         public Task ExtractAsync(

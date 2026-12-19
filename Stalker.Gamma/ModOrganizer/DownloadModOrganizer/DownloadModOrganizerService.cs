@@ -27,6 +27,11 @@ public interface IDownloadModOrganizerService
 
     void DeleteArchive(string cachePath = "");
 
+    /// <summary>
+    /// Whether <paramref name="version"/> was completely extracted to <paramref name="extractPath"/>
+    /// </summary>
+    bool IsInstalled(string version, string extractPath);
+
     Task ExtractAsync(
         string version = ModOrganizerRelease.Version,
         string cachePath = "",
@@ -60,6 +65,10 @@ public class DownloadModOrganizerService(
         {
             throw new DownloadModOrganizerException($"Archive {mo2ArchivePath} not found");
         }
+
+        // until it's completely extracted again, it isn't installed
+        var installedVersionPath = GetInstalledVersionPath(extractPath);
+        File.Delete(installedVersionPath);
 
         foreach (var folder in _foldersToDelete)
         {
@@ -117,12 +126,28 @@ public class DownloadModOrganizerService(
                 ct: cancellationToken
             );
             MoveInto(stagingPath, extractPath);
+            await File.WriteAllTextAsync(installedVersionPath, version, cancellationToken);
         }
         finally
         {
             DeleteDirectory(stagingPath);
         }
     }
+
+    public bool IsInstalled(string version, string extractPath)
+    {
+        var installedVersionPath = GetInstalledVersionPath(extractPath);
+        return File.Exists(Path.Join(extractPath, "ModOrganizer.exe"))
+            && File.Exists(installedVersionPath)
+            && File.ReadAllText(installedVersionPath).Trim() == version;
+    }
+
+    /// <summary>
+    /// The file the version is written to once it's completely extracted. ModOrganizer.ini has a
+    /// version too, but it's still there when extracting a newer one fails.
+    /// </summary>
+    private static string GetInstalledVersionPath(string extractPath) =>
+        Path.Join(extractPath, ".ModOrganizer.installed-version");
 
     internal const string StagingFolderName = ".ModOrganizer.extracting";
 
