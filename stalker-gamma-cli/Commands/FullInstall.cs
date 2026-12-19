@@ -76,6 +76,7 @@ public class FullInstallCmd(
             ResumeCommand,
             "Install failed!",
             json,
+            successMessage: "Install finished",
             progressReporting: support.ReportProgress(
                 installer.Progress,
                 verbose,
@@ -151,7 +152,6 @@ public class FullInstallCmd(
                     installer.BuildSpecialRepoRecords(args);
                     await installer.InstallAsync(args);
                     ResumeUtility.Delete(gamma);
-                    logger.Information("Install finished");
                 }
                 finally
                 {

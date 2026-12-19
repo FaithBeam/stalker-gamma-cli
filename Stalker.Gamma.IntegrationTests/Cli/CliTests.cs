@@ -185,6 +185,29 @@ public class CliTests : IDisposable
     }
 
     [SevenZipFact]
+    public async Task Finish_message_is_written_after_all_progress()
+    {
+        await CreateProfileAsync();
+
+        // too long for any progress to be written before the install is done
+        var result = await FullInstallAsync("--progress-update-interval-ms", "600000");
+
+        AssertSucceeded(result);
+        var messages = result.Messages;
+        var finished = messages.FindIndex(x =>
+            x.GetProperty("type").GetString() == "log"
+            && x.GetProperty("message").GetString() == "Install finished"
+        );
+        var lastProgress = messages.FindLastIndex(x =>
+            x.GetProperty("type").GetString() == "progress"
+        );
+        Assert.True(lastProgress >= 0, result.ToString());
+        Assert.True(finished > lastProgress, result.ToString());
+        // the result is still the last message
+        Assert.Equal("result", messages[^1].GetProperty("type").GetString());
+    }
+
+    [SevenZipFact]
     public async Task Anomaly_install_over_gamma_puts_back_gammas_files_it_replaced()
     {
         await CreateProfileAsync();
