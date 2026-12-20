@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.Extensions.DependencyInjection;
+using Stalker.Gamma.AnomalyEngines;
 using Stalker.Gamma.Factories;
 using Stalker.Gamma.GammaInstallerServices;
 using Stalker.Gamma.GammaInstallerServices.GammaInstaller;
@@ -62,6 +63,8 @@ public static class ServiceCollectionExtensions
             .AddScoped<IGammaInstaller, GammaInstaller>()
             .AddScoped<OfflineGammaInstaller>()
             .AddScoped<IAnomalyInstaller, AnomalyInstaller>()
+            .AddScoped<AnomalyEngineInstaller>()
+            .AddScoped<EngineShaderCheck>()
             .AddScoped<PowerShellCmdBuilder>();
     }
 }
