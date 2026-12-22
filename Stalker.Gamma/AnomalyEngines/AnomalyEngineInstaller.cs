@@ -33,7 +33,13 @@ public sealed record AnomalyEngineVersion(
     bool Latest,
     string? Asset,
     string? AssetError
-);
+)
+{
+    /// <summary>
+    /// All of its engine archives, including the test builds that are only installed with --asset
+    /// </summary>
+    public IReadOnlyList<AnomalyEngineRelease> Archives { get; init; } = [];
+}
 
 /// <param name="Files">The engine's files, by their path inside the Anomaly folder with / separators</param>
 /// <param name="BackedUp">What was moved into <paramref name="BackupDir"/>, by its path inside the Anomaly folder with / separators</param>
@@ -134,9 +140,17 @@ public class AnomalyEngineInstaller(
             assetName,
             $"{engine.Name}'s release {releaseTag}"
         );
-        return new AnomalyEngineRelease(
+        return ToRelease(engine, releaseTag, asset);
+    }
+
+    private static AnomalyEngineRelease ToRelease(
+        AnomalyEngine engine,
+        string tag,
+        GitHubReleaseAsset asset
+    ) =>
+        new(
             engine,
-            releaseTag,
+            tag,
             asset.Name!,
             asset.BrowserDownloadUrl!,
             asset.Size,
@@ -145,7 +159,6 @@ public class AnomalyEngineInstaller(
                 ? digest["sha256:".Length..].ToLowerInvariant()
                 : null
         );
-    }
 
     /// <summary>
     /// The engine's newest releases, newest first, with the archive
@@ -222,7 +235,12 @@ public class AnomalyEngineInstaller(
                     ReferenceEquals(x, latest),
                     asset,
                     assetError
-                );
+                )
+                {
+                    Archives = GetArchives(x.Assets ?? [])
+                        .Select(a => ToRelease(engine, x.TagName!, a))
+                        .ToList(),
+                };
             })
             .ToList();
     }
@@ -239,12 +257,7 @@ public class AnomalyEngineInstaller(
         string release
     )
     {
-        var downloadable = assets
-            .Where(x =>
-                !string.IsNullOrWhiteSpace(x.Name)
-                && !string.IsNullOrWhiteSpace(x.BrowserDownloadUrl)
-            )
-            .ToList();
+        var downloadable = GetDownloadable(assets).ToList();
         var names =
             downloadable.Count == 0 ? "none" : string.Join(", ", downloadable.Select(x => x.Name));
 
@@ -258,14 +271,7 @@ public class AnomalyEngineInstaller(
                 );
         }
 
-        var archives = downloadable
-            .Where(x =>
-                ArchiveExtensions.Contains(
-                    Path.GetExtension(x.Name!),
-                    StringComparer.OrdinalIgnoreCase
-                ) && !HasWord(x.Name!, "pdb")
-            )
-            .ToList();
+        var archives = GetArchives(assets);
         var stable = archives.Where(x => !HasWord(x.Name!, "test")).ToList();
         if (stable.Count > 0)
         {
@@ -281,13 +287,33 @@ public class AnomalyEngineInstaller(
                 $"{release} has more than one engine archive, choose one with --asset: {string.Join(", ", archives.Select(x => x.Name))}"
             ),
         };
-
-        // e.g. pdb in STALKER-Anomaly-modded-exes_DX11_mt_pdb.zip, but not in a word like update
-        static bool HasWord(string name, string word) =>
-            Regex
-                .Split(Path.GetFileNameWithoutExtension(name), "[^A-Za-z0-9]+")
-                .Contains(word, StringComparer.OrdinalIgnoreCase);
     }
+
+    private static IEnumerable<GitHubReleaseAsset> GetDownloadable(
+        IEnumerable<GitHubReleaseAsset> assets
+    ) =>
+        assets.Where(x =>
+            !string.IsNullOrWhiteSpace(x.Name) && !string.IsNullOrWhiteSpace(x.BrowserDownloadUrl)
+        );
+
+    /// <summary>
+    /// The archives that aren't debug symbols
+    /// </summary>
+    private static List<GitHubReleaseAsset> GetArchives(IEnumerable<GitHubReleaseAsset> assets) =>
+        GetDownloadable(assets)
+            .Where(x =>
+                ArchiveExtensions.Contains(
+                    Path.GetExtension(x.Name!),
+                    StringComparer.OrdinalIgnoreCase
+                ) && !HasWord(x.Name!, "pdb")
+            )
+            .ToList();
+
+    // e.g. pdb in STALKER-Anomaly-modded-exes_DX11_mt_pdb.zip, but not in a word like update
+    private static bool HasWord(string name, string word) =>
+        Regex
+            .Split(Path.GetFileNameWithoutExtension(name), "[^A-Za-z0-9]+")
+            .Contains(word, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Where the release's archive is kept in the cache
@@ -382,7 +408,8 @@ public class AnomalyEngineInstaller(
     /// <summary>
     /// Extracts the archive into the Anomaly folder. The engine's
     /// <see cref="AnomalyEngine.MoveAside"/> paths and the files it replaces are moved into
-    /// <paramref name="backupDir"/> first. If anything fails, they're put back.
+    /// <paramref name="backupDir"/> first. If anything fails, they're put back. Which engine it is
+    /// is recorded in the Anomaly folder, see <see cref="InstalledAnomalyEngine"/>.
     /// </summary>
     /// <param name="backupDir">A folder that doesn't exist yet. It's only left behind when something was moved into it.</param>
     /// <exception cref="AnomalyEngineException">The archive isn't an engine, or the files it replaced couldn't be put back after a failure</exception>
@@ -413,6 +440,14 @@ public class AnomalyEngineInstaller(
                     $"{release.AssetName} has no bin folder or exe, so it isn't an engine that's extracted into the Anomaly folder. Choose another file of the release with --asset"
                 );
             var files = engineFiles.Select(x => x.Target).ToList();
+            var stagedRecord = Path.Join(stagingDir, InstalledAnomalyEngine.FileName);
+            var installed = await InstalledAnomalyEngine.CreateAsync(
+                release,
+                DateTimeOffset.UtcNow,
+                engineFiles,
+                cancellationToken
+            );
+            await installed.WriteAsync(stagingDir, cancellationToken);
 
             var moves = new List<(string From, string To)>();
             var backedUp = new List<string>();
@@ -460,6 +495,14 @@ public class AnomalyEngineInstaller(
                 {
                     Move(source, Path.Join(anomalyDir, target));
                 }
+
+                // the replaced engine's record goes with its files, so restoring puts it back
+                var record = Path.Join(anomalyDir, InstalledAnomalyEngine.FileName);
+                if (File.Exists(record))
+                {
+                    Move(record, Path.Join(backupDir, InstalledAnomalyEngine.FileName));
+                }
+                Move(stagedRecord, record);
             }
             catch (Exception e)
             {

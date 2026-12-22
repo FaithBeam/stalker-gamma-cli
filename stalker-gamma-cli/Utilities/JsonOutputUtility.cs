@@ -280,12 +280,24 @@ public static class JsonOutputUtility
             )
         );
 
-    public static void WriteEngineVersions(string engine, IList<AnomalyEngineVersion> versions) =>
+    public static void WriteEngineVersions(
+        AnomalyEngine engine,
+        IList<AnomalyEngineVersion> versions,
+        InstalledAnomalyEngine? installed
+    ) =>
         Console.Out.WriteLine(
             JsonSerializer.Serialize(
                 new JsonEngineVersionsMessage
                 {
-                    Engine = engine,
+                    Engine = engine.Id,
+                    InstalledEngine = installed is null
+                        ? null
+                        : new JsonInstalledEngine
+                        {
+                            Engine = installed.Engine,
+                            Version = installed.Tag,
+                            Asset = installed.Asset,
+                        },
                     Versions = versions
                         .Select(x => new JsonEngineVersion
                         {
@@ -294,6 +306,7 @@ public static class JsonOutputUtility
                             PublishedAt = x.PublishedAt,
                             Prerelease = x.Prerelease,
                             Latest = x.Latest,
+                            Installed = installed?.IsRelease(engine, x.Tag) == true,
                             Asset = x.Asset,
                             AssetError = x.AssetError,
                         })
@@ -559,6 +572,19 @@ public class JsonEngineVersionsMessage
     public string Type => "engineVersions";
     public required string Engine { get; init; }
     public required List<JsonEngineVersion> Versions { get; init; }
+
+    /// <summary>
+    /// The engine in the active profile's Anomaly folder, which can be another engine or a release
+    /// that isn't listed, or null when it isn't known
+    /// </summary>
+    public required JsonInstalledEngine? InstalledEngine { get; init; }
+}
+
+public class JsonInstalledEngine
+{
+    public required string Engine { get; init; }
+    public required string Version { get; init; }
+    public required string Asset { get; init; }
 }
 
 public class JsonEngineVersion
@@ -575,6 +601,12 @@ public class JsonEngineVersion
     /// Whether it's installed without --tag
     /// </summary>
     public required bool Latest { get; init; }
+
+    /// <summary>
+    /// Whether it's the engine in the active profile's Anomaly folder. False for all when that
+    /// isn't known.
+    /// </summary>
+    public required bool Installed { get; init; }
 
     /// <summary>
     /// The file installed without --asset, or null when there's none or more than one

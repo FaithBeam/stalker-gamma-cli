@@ -64,6 +64,7 @@ public static class ServiceCollectionExtensions
             .AddScoped<OfflineGammaInstaller>()
             .AddScoped<IAnomalyInstaller, AnomalyInstaller>()
             .AddScoped<AnomalyEngineInstaller>()
+            .AddScoped<AnomalyEngineIdentifier>()
             .AddScoped<EngineShaderCheck>()
             .AddScoped<PowerShellCmdBuilder>();
     }

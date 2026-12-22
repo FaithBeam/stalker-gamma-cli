@@ -17,12 +17,13 @@ public partial class AnomalyEngineCmd(
     CliSettings cliSettings,
     GammaProgress gammaProgress,
     AnomalyEngineInstaller engineInstaller,
+    AnomalyEngineIdentifier engineIdentifier,
     EngineShaderCheck shaderCheck,
     InstallCommandSupport support
 )
 {
     /// <summary>
-    /// Downloads an engine (the game's exes) from its GitHub releases and extracts it into the Anomaly folder. What it replaces, and for neXt-Ray the gamedata folder, is moved into GAMMA's engine-backups folder, which keeps only the newest backup, and the shader cache is deleted. anomaly engine restore puts it back. It warns when the engine won't work with the Screen Space Shaders or other shader mods you have enabled. A GAMMA update that changes GAMMA's engine puts it back.
+    /// Downloads an engine (the game's exes) from its GitHub releases and extracts it into the Anomaly folder. What it replaces, and for neXt-Ray the gamedata folder, is moved into GAMMA's engine-backups folder, which keeps only the newest backup, and the shader cache is deleted. anomaly engine restore puts it back. Which engine and version is installed is recorded in .installed-engine.json in the Anomaly folder. It warns when the engine won't work with the Screen Space Shaders or other shader mods you have enabled. A GAMMA update that changes GAMMA's engine puts it back.
     /// </summary>
     /// <param name="cancellationToken"></param>
     /// <param name="engine">modded-exes (themrdemonized/xray-monolith, the engine GAMMA comes with), next-ray (Ozicom23/next-ray-engine), or another engine's GitHub repo as owner/name</param>
@@ -227,21 +228,24 @@ public partial class AnomalyEngineCmd(
                         ? $"{manifest.Engine} {manifest.Tag} was installed"
                         : Path.GetFileName(backupDir)
                 );
+                LogInstalledEngine(await GetInstalledEngineAsync(anomaly, cancellationToken));
             }
         );
 
     /// <summary>
-    /// Lists an engine's releases on GitHub, newest first, with the file anomaly engine install would install from each. Pass a release's tag to anomaly engine install --tag to install it.
+    /// Lists an engine's releases on GitHub, newest first, with the file anomaly engine install would install from each, and marks the one that's installed in the active profile's Anomaly folder. Pass a release's tag to anomaly engine install --tag to install it.
     /// </summary>
     /// <param name="cancellationToken"></param>
     /// <param name="engine">modded-exes (themrdemonized/xray-monolith, the engine GAMMA comes with), next-ray (Ozicom23/next-ray-engine), or another engine's GitHub repo as owner/name</param>
     /// <param name="limit">How many releases to list, at most 100</param>
+    /// <param name="identify">When it isn't known which engine is installed, e.g. the one GAMMA comes with, compare its exes with the listed releases' and record the one they're from. Only the end of each zip is downloaded, but 7z and rar releases are downloaded whole.</param>
     /// <param name="json">Write output as newline-delimited JSON for GUI wrappers</param>
     [Command("engine versions")]
     public Task<int> EngineVersions(
         CancellationToken cancellationToken,
         string engine = "modded-exes",
         int limit = 10,
+        bool identify = false,
         bool json = false
     ) =>
         JsonOutputUtility.RunAsync(
@@ -258,6 +262,22 @@ public partial class AnomalyEngineCmd(
                     );
                 }
 
+                // listing works without a profile, there's just nothing to mark
+                var profile = identify
+                    ? ValidateActiveProfile.Validate(cliSettings.ActiveProfile)
+                    : cliSettings.ActiveProfile;
+                var anomaly = profile is null ? null : Path.GetFullPath(profile.Anomaly);
+                if (anomaly is not null && !Directory.Exists(Path.Join(anomaly, "bin")))
+                {
+                    if (identify)
+                    {
+                        throw new CommandValidationException(
+                            $"Anomaly isn't installed in {anomaly}, so there's no engine to identify"
+                        );
+                    }
+                    anomaly = null;
+                }
+
                 List<AnomalyEngineVersion> versions;
                 try
                 {
@@ -272,9 +292,23 @@ public partial class AnomalyEngineCmd(
                     return JsonOutputUtility.LogError(logger, e.Message);
                 }
 
+                var installed = anomaly is null
+                    ? null
+                    : await GetInstalledEngineAsync(anomaly, cancellationToken);
+                if (identify && installed is null)
+                {
+                    installed = await IdentifyEngineAsync(
+                        versions,
+                        anomaly!,
+                        Path.GetFullPath(profile!.Cache),
+                        json,
+                        cancellationToken
+                    );
+                }
+
                 if (json)
                 {
-                    JsonOutputUtility.WriteEngineVersions(anomalyEngine.Id, versions);
+                    JsonOutputUtility.WriteEngineVersions(anomalyEngine, versions, installed);
                     return null;
                 }
                 if (versions.Count == 0)
@@ -295,7 +329,11 @@ public partial class AnomalyEngineCmd(
                         ", ",
                         new[]
                         {
-                            version.Latest ? "latest, installed without --tag" : null,
+                            installed?.IsRelease(anomalyEngine, version.Tag) != true ? null
+                                : installed.Asset == version.Asset ? "installed"
+                                // e.g. a test build
+                                : $"installed from {installed.Asset}",
+                            version.Latest ? "latest, the default without --tag" : null,
                             version.Prerelease ? "pre-release" : null,
                         }.OfType<string>()
                     );
@@ -310,6 +348,26 @@ public partial class AnomalyEngineCmd(
                         title is null ? "" : $" | {title}",
                         notes.Length > 0 ? $" ({notes})" : ""
                     );
+                }
+                if (installed is null)
+                {
+                    if (identify)
+                    {
+                        logger.Information(
+                            "The installed engine isn't known, its exes aren't all from one of these releases. Check more of them with --limit, or another engine's with --engine"
+                        );
+                    }
+                    else if (anomaly is not null)
+                    {
+                        logger.Information(
+                            "The installed engine isn't known, there's no record of it or its exes were changed since. Add --identify to compare it with these releases"
+                        );
+                    }
+                }
+                // another engine's, or older than the ones listed
+                else if (!versions.Any(x => installed.IsRelease(anomalyEngine, x.Tag)))
+                {
+                    LogInstalledEngine(installed);
                 }
                 return null;
             }
@@ -617,6 +675,99 @@ public partial class AnomalyEngineCmd(
             new ShaderProvider("Anomaly's gamedata folder", Path.GetFullPath(profile.Anomaly))
         );
         return providers;
+    }
+
+    /// <summary>
+    /// The engine an install recorded, or null when it isn't known. Not being able to check only
+    /// warns.
+    /// </summary>
+    private async Task<InstalledAnomalyEngine?> GetInstalledEngineAsync(
+        string anomaly,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            return await InstalledAnomalyEngine.ReadAsync(anomaly, cancellationToken);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            logger.Warning("Couldn't check which engine is installed: {Error}", e.Message);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Finds which of the releases is installed and records it, so it's only looked for once
+    /// </summary>
+    private async Task<InstalledAnomalyEngine?> IdentifyEngineAsync(
+        IReadOnlyCollection<AnomalyEngineVersion> versions,
+        string anomaly,
+        string cache,
+        bool json,
+        CancellationToken cancellationToken
+    )
+    {
+        logger.Information(
+            "Comparing the installed engine's exes with {Count} releases",
+            versions.Count
+        );
+        AnomalyEngineIdentifyResult result;
+        // for the archives that have to be downloaded whole
+        gammaProgress.TotalMods = 1;
+        using (support.ReportProgress(gammaProgress, false, json, 1000))
+        {
+            result = await engineIdentifier.IdentifyAsync(
+                versions,
+                anomaly,
+                cache,
+                cancellationToken
+            );
+        }
+        foreach (var (archive, error) in result.Failed)
+        {
+            logger.Warning(
+                "Couldn't check {Version}'s {Asset}: {Error}",
+                archive.Tag,
+                archive.AssetName,
+                error
+            );
+        }
+
+        if (result.Closest is { } closest)
+        {
+            logger.Information(
+                "The closest is {Version}'s {Asset}: {Same} are from it, but {Different} aren't, so it isn't marked as installed",
+                closest.Archive.Tag,
+                closest.Archive.AssetName,
+                string.Join(", ", closest.Same),
+                string.Join(", ", closest.Different)
+            );
+        }
+        if (result.Installed is { } installed)
+        {
+            try
+            {
+                await installed.WriteAsync(anomaly, cancellationToken);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                logger.Warning("Couldn't record which engine is installed: {Error}", e.Message);
+            }
+        }
+        return result.Installed;
+    }
+
+    private void LogInstalledEngine(InstalledAnomalyEngine? installed)
+    {
+        if (installed is not null)
+        {
+            logger.Information(
+                "The installed engine is {Engine} {Version}",
+                installed.Engine,
+                installed.Tag
+            );
+        }
     }
 
     /// <summary>

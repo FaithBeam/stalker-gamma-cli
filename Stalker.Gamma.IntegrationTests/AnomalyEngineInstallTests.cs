@@ -212,6 +212,51 @@ public class AnomalyEngineInstallTests : IDisposable
         );
         Assert.False(Directory.Exists(Backup));
         Assert.False(Directory.Exists(Path.Join(Anomaly, ".engine.extracting")));
+        Assert.False(File.Exists(Path.Join(Anomaly, InstalledAnomalyEngine.FileName)));
+    }
+
+    [SevenZipFact]
+    public async Task Records_the_installed_engine_until_its_exes_change()
+    {
+        await InstallAsync(
+            AnomalyEngine.NextRay,
+            CreateArchive(("bin/AnomalyDX11AVX.exe", "neXt-Ray"))
+        );
+
+        var installed = await InstalledAnomalyEngine.ReadAsync(Anomaly);
+        Assert.Equal("next-ray", installed?.Engine);
+        Assert.Equal("1.0", installed?.Tag);
+        Assert.Equal("engine.zip", installed?.Asset);
+        Assert.Equal(["bin/AnomalyDX11AVX.exe"], installed?.ExeSha256.Keys);
+
+        // as a GAMMA update does
+        _dir.WriteFile("anomaly/bin/AnomalyDX11AVX.exe", "gamma's new exe");
+        Assert.Null(await InstalledAnomalyEngine.ReadAsync(Anomaly));
+    }
+
+    [SevenZipFact]
+    public async Task Restoring_puts_back_the_record_of_the_engine_before()
+    {
+        await InstallAsync(
+            AnomalyEngine.NextRay,
+            CreateArchive(("bin/AnomalyDX11AVX.exe", "neXt-Ray"))
+        );
+        Directory.Delete(Backup, true);
+        File.Delete(_dir.Join("engine.zip"));
+        var result = await InstallAsync(
+            AnomalyEngine.ModdedExes,
+            CreateArchive(("bin/AnomalyDX11AVX.exe", "modded exes"))
+        );
+        Assert.Equal(["bin/AnomalyDX11AVX.exe"], result.BackedUp);
+        Assert.Equal(
+            "modded-exes",
+            (await InstalledAnomalyEngine.ReadAsync(Anomaly))?.Engine
+        );
+
+        var restored = await AnomalyEngineBackup.RestoreAsync(Backup, Anomaly);
+
+        Assert.Equal(["bin/AnomalyDX11AVX.exe"], restored.Restored);
+        Assert.Equal("next-ray", (await InstalledAnomalyEngine.ReadAsync(Anomaly))?.Engine);
     }
 
     private Task<AnomalyEngineInstallResult> InstallAsync(AnomalyEngine engine, string archive) =>

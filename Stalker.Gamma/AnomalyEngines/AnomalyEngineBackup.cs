@@ -137,6 +137,14 @@ public static partial class AnomalyEngineBackup
             }
         }
 
+        // it's of the engine that's being replaced. The backup has the one from before, if any.
+        var record = Path.Join(anomalyDir, InstalledAnomalyEngine.FileName);
+        if (File.Exists(record))
+        {
+            File.SetAttributes(record, FileAttributes.Normal);
+            File.Delete(record);
+        }
+
         foreach (var file in backupFiles)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -155,7 +163,11 @@ public static partial class AnomalyEngineBackup
                 );
             }
         }
-        return new AnomalyEngineRestoreResult(backupFiles, removed, manifest);
+        return new AnomalyEngineRestoreResult(
+            backupFiles.Where(x => x != InstalledAnomalyEngine.FileName).ToList(),
+            removed,
+            manifest
+        );
     }
 
     /// <summary>
