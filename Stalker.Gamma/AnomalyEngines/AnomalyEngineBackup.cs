@@ -44,6 +44,211 @@ public static partial class AnomalyEngineBackup
     public const string ManifestFileName = ".engine-install.json";
 
     /// <summary>
+    /// The backup of what was there before any engine was installed, e.g. GAMMA's engine. Each
+    /// install only backs up what it replaces, so it's put together from the backups of all of them.
+    /// </summary>
+    public const string OriginalFolderName = "original-engine";
+
+    /// <summary>
+    /// The original engine's backup, or null when there's none, e.g. after only one install, whose
+    /// own backup is the original's
+    /// </summary>
+    public static string? FindOriginal(string backupsDir)
+    {
+        var dir = Path.Join(backupsDir, OriginalFolderName);
+        return File.Exists(Path.Join(dir, ManifestFileName)) ? dir : null;
+    }
+
+    /// <summary>
+    /// Whether the engine in the Anomaly folder was put there by an install the backups are from. If
+    /// not, e.g. because a GAMMA update replaced it, what's there now is the original.
+    /// </summary>
+    public static async Task<bool> IsFromInstallAsync(
+        string backupsDir,
+        string anomalyDir,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var installed = await InstalledAnomalyEngine.ReadAsync(
+            anomalyDir,
+            cancellationToken,
+            allowMissingExes: true
+        );
+        return installed is not null
+            && (
+                installed.InstalledAt is not null
+                // identified later, so it's either one of ours or the one GAMMA comes with
+                || new[] { FindNewest(backupsDir), FindOriginal(backupsDir) }
+                    .OfType<string>()
+                    .Select(ReadManifest)
+                    .Any(x => x?.Engine == installed.Engine && x.Tag == installed.Tag)
+            );
+    }
+
+    /// <summary>
+    /// Moves what's from the original engine in the backups older than <paramref name="newest"/>, or
+    /// in all of them when it's null, into the original's backup, so they can be deleted
+    /// </summary>
+    public static async Task KeepOriginalAsync(
+        string backupsDir,
+        string? newest,
+        CancellationToken cancellationToken = default
+    )
+    {
+        foreach (
+            var backup in Directory
+                .EnumerateDirectories(backupsDir)
+                .Where(x =>
+                    IsBackupName(Path.GetFileName(x))
+                    && (newest is null || Path.GetFileName(x) != Path.GetFileName(newest))
+                )
+                .OrderBy(x => Path.GetFileName(x), StringComparer.Ordinal)
+                .ToList()
+        )
+        {
+            var manifest =
+                ReadManifest(backup) ?? new AnomalyEngineManifest("unknown", "unknown", "", [], []);
+            var original = Path.Join(backupsDir, OriginalFolderName);
+            var originalManifest = FindOriginal(backupsDir) is null ? null : ReadManifest(original);
+            if (originalManifest is null)
+            {
+                if (IsOfInstalledEngine(backup))
+                {
+                    // the original's is already gone, so this can't be made into it
+                    continue;
+                }
+                originalManifest = manifest with { Files = [], BackedUp = [] };
+                CopyRecord(backup, original);
+            }
+
+            // Files an engine added aren't the original's. The ones it replaced are in it already.
+            var engineFiles = originalManifest.Files.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var file in GetFiles(backup).Where(x => x != InstalledAnomalyEngine.FileName))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var destination = Path.Join(original, file);
+                if (!engineFiles.Contains(file) && !File.Exists(destination))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                    File.Move(Path.Join(backup, file), destination);
+                }
+            }
+            await WriteManifestAsync(
+                original,
+                originalManifest with
+                {
+                    Files = Union(originalManifest.Files, manifest.Files),
+                    BackedUp = Union(originalManifest.BackedUp, manifest.BackedUp),
+                },
+                cancellationToken
+            );
+            DirUtils.NormalizePermissions(backup);
+            Directory.Delete(backup, true);
+        }
+
+        static List<string> Union(List<string> a, List<string> b) =>
+            a.Union(b, StringComparer.OrdinalIgnoreCase).ToList();
+
+        // the original has a record when it was identified
+        static void CopyRecord(string from, string to)
+        {
+            var record = Path.Join(from, InstalledAnomalyEngine.FileName);
+            Directory.CreateDirectory(to);
+            if (File.Exists(record))
+            {
+                File.Copy(record, Path.Join(to, InstalledAnomalyEngine.FileName), overwrite: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Makes the newest backup the original's, for when what it replaced isn't from an install: the
+    /// previous original's is deleted, and so is the replaced engine's outdated record in the newest
+    /// </summary>
+    public static void StartNewOriginal(string backupsDir, string newest)
+    {
+        if (IsOfInstalledEngine(newest))
+        {
+            File.Delete(Path.Join(newest, InstalledAnomalyEngine.FileName));
+        }
+        if (FindOriginal(backupsDir) is { } original)
+        {
+            DirUtils.NormalizePermissions(original);
+            Directory.Delete(original, true);
+        }
+    }
+
+    /// <summary>
+    /// Puts the Anomaly folder back as it was before any engine was installed: undoes the newest
+    /// install, then the ones before it. Only the original's backup is left, since the newest one
+    /// can't be restored on its own any more.
+    /// </summary>
+    /// <returns>What was restored from each backup, or null when there's no backup of the original</returns>
+    public static async Task<List<AnomalyEngineRestoreResult>?> RestoreOriginalAsync(
+        string backupsDir,
+        string anomalyDir,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var newest = FindNewest(backupsDir);
+        var original = FindOriginal(backupsDir);
+        if (original is null && (newest is null || IsOfInstalledEngine(newest)))
+        {
+            return null;
+        }
+
+        var results = new List<AnomalyEngineRestoreResult>();
+        foreach (var backup in new[] { newest, original }.OfType<string>())
+        {
+            results.Add(await RestoreAsync(backup, anomalyDir, cancellationToken));
+        }
+        if (original is not null && newest is not null)
+        {
+            await KeepOriginalAsync(backupsDir, null, cancellationToken);
+        }
+        return results;
+    }
+
+    /// <summary>
+    /// Whether what's in the backup is an engine that an install put there, not the original
+    /// </summary>
+    private static bool IsOfInstalledEngine(string backupDir)
+    {
+        var path = Path.Join(backupDir, InstalledAnomalyEngine.FileName);
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+        try
+        {
+            return JsonSerializer
+                .Deserialize(
+                    File.ReadAllText(path),
+                    InstalledAnomalyEngineCtx.Default.InstalledAnomalyEngine
+                )
+                ?.InstalledAt
+                is not null;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The backed up files, by their path inside the Anomaly folder with / separators
+    /// </summary>
+    private static List<string> GetFiles(string backupDir) =>
+        Directory
+            .EnumerateFiles(backupDir, "*", SearchOption.AllDirectories)
+            .Select(x =>
+                Path.GetRelativePath(backupDir, x).Replace(Path.DirectorySeparatorChar, '/')
+            )
+            .Where(x => x != ManifestFileName)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    /// <summary>
     /// Whether the folder name is one a backup has
     /// </summary>
     public static bool IsBackupName(string folderName) => BackupName().IsMatch(folderName);
@@ -112,14 +317,7 @@ public static partial class AnomalyEngineBackup
     )
     {
         var manifest = ReadManifest(backupDir);
-        var backupFiles = Directory
-            .EnumerateFiles(backupDir, "*", SearchOption.AllDirectories)
-            .Select(x =>
-                Path.GetRelativePath(backupDir, x).Replace(Path.DirectorySeparatorChar, '/')
-            )
-            .Where(x => x != ManifestFileName)
-            .Order(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var backupFiles = GetFiles(backupDir);
 
         // what the engine added, that wasn't there to back up
         var removed = new List<string>();

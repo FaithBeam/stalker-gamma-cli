@@ -23,7 +23,7 @@ public partial class AnomalyEngineCmd(
 )
 {
     /// <summary>
-    /// Downloads an engine (the game's exes) from its GitHub releases and extracts it into the Anomaly folder. What it replaces, and for neXt-Ray the gamedata folder, is moved into GAMMA's engine-backups folder, which keeps only the newest backup, and the shader cache is deleted. anomaly engine restore puts it back. Which engine and version is installed is recorded in .installed-engine.json in the Anomaly folder. It warns when the engine won't work with the Screen Space Shaders or other shader mods you have enabled. A GAMMA update that changes GAMMA's engine puts it back.
+    /// Downloads an engine (the game's exes) from its GitHub releases and extracts it into the Anomaly folder. What it replaces, and for neXt-Ray the gamedata folder, is moved into GAMMA's engine-backups folder, which keeps the newest backup and the original engine's, and the shader cache is deleted. anomaly engine restore puts it back. Which engine and version is installed is recorded in .installed-engine.json in the Anomaly folder. It warns when the engine won't work with the Screen Space Shaders or other shader mods you have enabled. A GAMMA update that changes GAMMA's engine puts it back.
     /// </summary>
     /// <param name="cancellationToken"></param>
     /// <param name="engine">modded-exes (themrdemonized/xray-monolith, the engine GAMMA comes with), next-ray (Ozicom23/next-ray-engine), or another engine's GitHub repo as owner/name</param>
@@ -87,8 +87,14 @@ public partial class AnomalyEngineCmd(
 
                 var backupDir = GetBackupDir(profile.Gamma, release);
                 AnomalyEngineInstallResult result;
+                bool replacesInstalled;
                 try
                 {
+                    replacesInstalled = await AnomalyEngineBackup.IsFromInstallAsync(
+                        Path.GetDirectoryName(backupDir)!,
+                        anomaly,
+                        cancellationToken
+                    );
                     result = await engineInstaller.InstallAsync(
                         release,
                         archivePath,
@@ -132,7 +138,7 @@ public partial class AnomalyEngineCmd(
                     ),
                     cancellationToken
                 );
-                KeepOnlyNewestBackup(backupDir);
+                await PruneBackupsAsync(backupDir, replacesInstalled, cancellationToken);
                 DeleteShaderCache(anomaly);
                 await WarnAboutCompatibilityAsync(
                     profile,
@@ -156,12 +162,17 @@ public partial class AnomalyEngineCmd(
     }
 
     /// <summary>
-    /// Puts back the engine you had before the last anomaly engine install, from the newest backup in GAMMA's engine-backups folder: the files that install added are deleted, the ones it replaced are copied back and checked, and the shader cache is deleted. The backup is kept, so you can restore it again.
+    /// Puts back the engine you had before the last anomaly engine install, or with --original before the first one, from the newest backup in GAMMA's engine-backups folder: the files that install added are deleted, the ones it replaced are copied back and checked, and the shader cache is deleted. The backup is kept, so you can restore it again.
     /// </summary>
     /// <param name="cancellationToken"></param>
+    /// <param name="original">Put back the engine from before any anomaly engine install, e.g. GAMMA's, however many you installed since</param>
     /// <param name="json">Write output as newline-delimited JSON for GUI wrappers</param>
     [Command("engine restore")]
-    public Task<int> EngineRestore(CancellationToken cancellationToken, bool json = false) =>
+    public Task<int> EngineRestore(
+        CancellationToken cancellationToken,
+        bool original = false,
+        bool json = false
+    ) =>
         support.RunAsync(
             RestoreCommand,
             "Engine restore failed!",
@@ -171,25 +182,45 @@ public partial class AnomalyEngineCmd(
                 var profile = ValidateActiveProfile.Validate(cliSettings.ActiveProfile);
                 var anomaly = Path.GetFullPath(profile.Anomaly);
                 var backups = Path.Join(Path.GetFullPath(profile.Gamma), "engine-backups");
-                var backupDir =
-                    AnomalyEngineBackup.FindNewest(backups)
-                    ?? throw new CommandValidationException(
-                        $"There's no engine backup in {backups} to restore. anomaly engine install makes one"
+                var backupDir = AnomalyEngineBackup.FindNewest(backups);
+                var originalDir = AnomalyEngineBackup.FindOriginal(backups);
+                if (backupDir is null && (originalDir is null || !original))
+                {
+                    throw new CommandValidationException(
+                        originalDir is null
+                            ? $"There's no engine backup in {backups} to restore. anomaly engine install makes one"
+                            : $"The original engine's is the only backup in {backups}, restore it with --original"
                     );
+                }
                 if (!Directory.Exists(anomaly))
                 {
                     throw new CommandValidationException($"Anomaly directory {anomaly} not found");
                 }
 
-                logger.Information("Restoring {BackupDir}", backupDir);
-                AnomalyEngineRestoreResult result;
+                logger.Information(
+                    "Restoring {BackupDir}",
+                    original ? originalDir ?? backupDir : backupDir
+                );
+                List<AnomalyEngineRestoreResult> results;
                 try
                 {
-                    result = await AnomalyEngineBackup.RestoreAsync(
-                        backupDir,
-                        anomaly,
-                        cancellationToken
-                    );
+                    results = original
+                        ? await AnomalyEngineBackup.RestoreOriginalAsync(
+                            backups,
+                            anomaly,
+                            cancellationToken
+                        )
+                            ?? throw new CommandValidationException(
+                                $"The original engine's backup isn't in {backups}, an older version of anomaly engine install deleted it. Run full-install to get GAMMA's engine back"
+                            )
+                        :
+                        [
+                            await AnomalyEngineBackup.RestoreAsync(
+                                backupDir!,
+                                anomaly,
+                                cancellationToken
+                            ),
+                        ];
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
@@ -199,17 +230,29 @@ public partial class AnomalyEngineCmd(
                     );
                 }
 
-                if (result.Removed.Count > 0)
+                // with --original, what one backup put back the next can delete, and the other way round
+                var removed = results
+                    .SelectMany(x => x.Removed)
+                    .Distinct()
+                    .Where(x => !File.Exists(Path.Join(anomaly, x)))
+                    .ToList();
+                var restored = results
+                    .SelectMany(x => x.Restored)
+                    .Distinct()
+                    .Where(x => File.Exists(Path.Join(anomaly, x)))
+                    .ToList();
+                if (removed.Count > 0)
                 {
                     logger.Information(
-                        "Deleted {Count} files {Engine} {Version} added: {Files}",
-                        result.Removed.Count,
-                        result.Manifest!.Engine,
-                        result.Manifest.Tag,
-                        Summarize(result.Removed)
+                        "Deleted {Count} files {Engine} added: {Files}",
+                        removed.Count,
+                        results is [{ Manifest: { } only }]
+                            ? $"{only.Engine} {only.Tag}"
+                            : "the installed engines",
+                        Summarize(removed)
                     );
                 }
-                if (result.Manifest is null)
+                if (results.Any(x => x.Manifest is null))
                 {
                     logger.Warning(
                         "This backup is from before installs recorded their files, so files the engine added that weren't there before are left in {Anomaly}",
@@ -218,14 +261,15 @@ public partial class AnomalyEngineCmd(
                 }
                 logger.Information(
                     "Restored {Count} files: {Files}",
-                    result.Restored.Count,
-                    Summarize(result.Restored)
+                    restored.Count,
+                    Summarize(restored)
                 );
                 DeleteShaderCache(anomaly);
                 logger.Information(
                     "Restored the engine from before {Install}",
-                    result.Manifest is { } manifest
-                        ? $"{manifest.Engine} {manifest.Tag} was installed"
+                    original ? "any was installed"
+                        : results[0].Manifest is { } manifest
+                            ? $"{manifest.Engine} {manifest.Tag} was installed"
                         : Path.GetFileName(backupDir)
                 );
                 LogInstalledEngine(await GetInstalledEngineAsync(anomaly, cancellationToken));
@@ -480,10 +524,34 @@ public partial class AnomalyEngineCmd(
         return deleted;
     }
 
-    private void KeepOnlyNewestBackup(string backupDir)
+    /// <summary>
+    /// Keeps the newest backup and the original engine's
+    /// </summary>
+    /// <param name="replacesInstalled">Whether the engine that was replaced was installed too. If not, it's the original now.</param>
+    private async Task PruneBackupsAsync(
+        string backupDir,
+        bool replacesInstalled,
+        CancellationToken cancellationToken
+    )
     {
+        var backups = Path.GetDirectoryName(backupDir)!;
         try
         {
+            if (replacesInstalled)
+            {
+                await AnomalyEngineBackup.KeepOriginalAsync(backups, backupDir, cancellationToken);
+                if (AnomalyEngineBackup.FindOriginal(backups) is { } original)
+                {
+                    logger.Information(
+                        "The engine from before any was installed is kept in {Path}, anomaly engine restore --original puts it back",
+                        original
+                    );
+                }
+            }
+            else
+            {
+                AnomalyEngineBackup.StartNewOriginal(backups, backupDir);
+            }
             foreach (var dir in DeleteOlderBackups(backupDir))
             {
                 logger.Information("Deleted the older engine backup {Path}", dir);

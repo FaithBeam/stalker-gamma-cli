@@ -76,12 +76,14 @@ public sealed record InstalledAnomalyEngine(
             cancellationToken
         );
 
+    /// <param name="allowMissingExes">Whether it's still the installed engine when some of its exes were deleted, but none was replaced</param>
     /// <returns>The installed engine, or null when it isn't known: there's no readable record, or its exes were changed since</returns>
     /// <exception cref="IOException">The record or an exe couldn't be read</exception>
     /// <exception cref="UnauthorizedAccessException">The record or an exe couldn't be read</exception>
     public static async Task<InstalledAnomalyEngine?> ReadAsync(
         string anomalyDir,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        bool allowMissingExes = false
     )
     {
         var path = Path.Join(anomalyDir, FileName);
@@ -109,7 +111,15 @@ public sealed record InstalledAnomalyEngine(
         foreach (var (exe, sha256) in installed.ExeSha256)
         {
             var exePath = Path.Join(anomalyDir, exe);
-            if (!File.Exists(exePath) || await HashAsync(exePath, cancellationToken) != sha256)
+            if (!File.Exists(exePath))
+            {
+                if (allowMissingExes)
+                {
+                    continue;
+                }
+                return null;
+            }
+            if (await HashAsync(exePath, cancellationToken) != sha256)
             {
                 return null;
             }
