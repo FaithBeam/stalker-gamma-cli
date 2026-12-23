@@ -248,10 +248,7 @@ public class AnomalyEngineInstallTests : IDisposable
             CreateArchive(("bin/AnomalyDX11AVX.exe", "modded exes"))
         );
         Assert.Equal(["bin/AnomalyDX11AVX.exe"], result.BackedUp);
-        Assert.Equal(
-            "modded-exes",
-            (await InstalledAnomalyEngine.ReadAsync(Anomaly))?.Engine
-        );
+        Assert.Equal("modded-exes", (await InstalledAnomalyEngine.ReadAsync(Anomaly))?.Engine);
 
         var restored = await AnomalyEngineBackup.RestoreAsync(Backup, Anomaly);
 

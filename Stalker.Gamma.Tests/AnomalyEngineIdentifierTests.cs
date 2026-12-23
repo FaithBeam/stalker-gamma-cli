@@ -75,10 +75,7 @@ public class AnomalyEngineIdentifierTests : IDisposable
         var missing = Version("2", ("bin/AnomalyDX11.exe", "dx11 v2"));
         _archives.Remove("https://example.com/2.zip");
 
-        var result = await IdentifyAsync(
-            missing,
-            Version("1", ("bin/AnomalyDX11.exe", "dx11 v1"))
-        );
+        var result = await IdentifyAsync(missing, Version("1", ("bin/AnomalyDX11.exe", "dx11 v1")));
 
         Assert.Equal("1", result.Installed?.Tag);
         Assert.Equal("2", Assert.Single(result.Failed).Archive.Tag);

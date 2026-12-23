@@ -118,11 +118,7 @@ public sealed record InstalledAnomalyEngine(
     }
 
     private static Task<string> HashAsync(string path, CancellationToken cancellationToken) =>
-        HashUtils.HashFile(
-            path,
-            HashAlgorithmName.SHA256,
-            cancellationToken: cancellationToken
-        );
+        HashUtils.HashFile(path, HashAlgorithmName.SHA256, cancellationToken: cancellationToken);
 }
 
 [JsonSerializable(typeof(InstalledAnomalyEngine))]

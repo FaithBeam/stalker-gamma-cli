@@ -330,9 +330,9 @@ public partial class AnomalyEngineCmd(
                         new[]
                         {
                             installed?.IsRelease(anomalyEngine, version.Tag) != true ? null
-                                : installed.Asset == version.Asset ? "installed"
-                                // e.g. a test build
-                                : $"installed from {installed.Asset}",
+                            : installed.Asset == version.Asset ? "installed"
+                            // e.g. a test build
+                            : $"installed from {installed.Asset}",
                             version.Latest ? "latest, the default without --tag" : null,
                             version.Prerelease ? "pre-release" : null,
                         }.OfType<string>()

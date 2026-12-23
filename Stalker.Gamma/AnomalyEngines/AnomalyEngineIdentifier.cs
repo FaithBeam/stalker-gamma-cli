@@ -74,7 +74,8 @@ public class AnomalyEngineIdentifier(
             try
             {
                 match =
-                    IsZip(archive) && await ReadZipExesAsync(archive, cancellationToken) is { } listed
+                    IsZip(archive)
+                    && await ReadZipExesAsync(archive, cancellationToken) is { } listed
                         ? await MatchAsync(archive, listed)
                         : await DownloadAndMatchAsync(archive);
             }
