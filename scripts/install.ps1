@@ -74,7 +74,9 @@ param(
     # Download
     $api = if ($Version) { "https://api.github.com/repos/$repo/releases/tags/$Version" }
     else { "https://api.github.com/repos/$repo/releases/latest" }
-    $release = Invoke-RestMethod -Uri $api -UseBasicParsing
+    # GitHub allows few requests without a token from an address many share, e.g. in CI
+    $headers = if ($env:GITHUB_TOKEN) { @{ Authorization = "Bearer $env:GITHUB_TOKEN" } } else { @{} }
+    $release = Invoke-RestMethod -Uri $api -Headers $headers -UseBasicParsing
     $file = $release.assets | Where-Object { $_.name -eq $asset }
     if (-not $file) { throw "The release has no ${asset}: $api" }
 

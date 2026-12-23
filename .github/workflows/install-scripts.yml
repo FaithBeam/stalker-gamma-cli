@@ -1,0 +1,119 @@
+name: Install scripts
+
+# Runs the install scripts with the latest release, up to full-install, which only prints its help
+on:
+  push:
+    branches: [master]
+    paths:
+      - scripts/**
+      - .github/workflows/install-scripts.yml
+  pull_request:
+    paths:
+      - scripts/**
+      - .github/workflows/install-scripts.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GITHUB_TOKEN: ${{ github.token }}
+
+jobs:
+  unix:
+    name: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm, macos-15-intel, macos-26]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Shellcheck
+        if: matrix.runner == 'ubuntu-22.04'
+        run: shellcheck scripts/install.sh
+
+      - name: Install
+        run: |
+          # piped, as in the README
+          sh -s -- --yes -- --help < scripts/install.sh | tee output.txt
+          grep -q "^Usage: full-install" output.txt
+
+          # the AppImage needs this without FUSE
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          "$HOME/gamma/stalker-gamma-cli/stalker-gamma" config info | tee info.txt
+          grep -Fx "Anomaly: $HOME/gamma/anomaly" info.txt
+
+      - name: Run it again
+        run: |
+          sh scripts/install.sh --yes -- --help | tee output.txt
+          grep "Using the profile gamma" output.txt
+
+      - name: Refuse another folder's profile
+        run: |
+          if sh scripts/install.sh --yes --dir "$RUNNER_TEMP/other folder" -- --help 2> error.txt; then
+            exit 1
+          fi
+          grep "already a profile named gamma" error.txt
+
+      - name: Install into a folder with a space
+        run: sh scripts/install.sh --yes --name other --dir "$RUNNER_TEMP/other folder" -- --help
+
+      - name: Fail when full-install fails
+        run: |
+          if sh scripts/install.sh --yes -- --not-an-option 2> error.txt; then
+            exit 1
+          fi
+          grep -- "full-install --resume" error.txt
+
+  windows:
+    name: ${{ matrix.runner }} (${{ matrix.shell }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, windows-11-arm]
+        # Windows PowerShell 5.1, which Windows comes with, and PowerShell 7
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install
+        run: |
+          $output = ./scripts/install.ps1 -Yes -InstallArgs '--help'
+          $output
+          if (-not ($output -match '^Usage: full-install')) { throw 'full-install was not run' }
+
+          $info = & "$HOME\gamma\stalker-gamma-cli\stalker-gamma.exe" config info
+          $info
+          if ($info -notcontains "Anomaly: $HOME\gamma\anomaly") { throw 'The profile is wrong' }
+
+      - name: Run it again
+        run: ./scripts/install.ps1 -Yes -InstallArgs '--help'
+
+      - name: Refuse another folder's profile
+        run: |
+          $message = ''
+          try { ./scripts/install.ps1 -Yes -Dir "$env:RUNNER_TEMP\other folder" -InstallArgs '--help' }
+          catch { $message = "$_" }
+          $message
+          if ($message -notmatch 'already a profile named gamma') { throw 'It was not refused' }
+
+      - name: Install into a folder with a space
+        run: ./scripts/install.ps1 -Yes -Name other -Dir "$env:RUNNER_TEMP\other folder" -InstallArgs '--help'
+
+      - name: Fail when full-install fails
+        run: |
+          $message = ''
+          try { ./scripts/install.ps1 -Yes -InstallArgs '--not-an-option' }
+          catch { $message = "$_" }
+          $message
+          if ($message -notmatch 'full-install --resume') { throw 'It did not fail' }
+          # the exit code of stalker-gamma, which was meant to fail
+          exit 0

@@ -71,7 +71,8 @@ download_cli() {
     else
         api=https://api.github.com/repos/$REPO/releases/latest
     fi
-    release=$(curl -fsSL "$api") ||
+    # GitHub allows few requests without a token from an address many share, e.g. in CI
+    release=$(curl -fsSL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} "$api") ||
         fail "Couldn't get stalker-gamma's release from GitHub: $api"
     tag=$(printf '%s\n' "$release" | sed -n 's/^  "tag_name": "\(.*\)",*$/\1/p')
     # the digest that comes after the file's name
