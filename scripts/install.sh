@@ -79,7 +79,9 @@ download_cli() {
     expected=$(printf '%s\n' "$release" | awk -v name="\"name\": \"$asset\"" '
         index($0, name) { found = 1 }
         found && /"digest": "sha256:/ { gsub(/.*sha256:|".*/, ""); print; exit }')
-    [ -n "$tag" ] && [ -n "$expected" ] || fail "The release has no $asset: $api"
+    if [ -z "$tag" ] || [ -z "$expected" ]; then
+        fail "The release has no $asset: $api"
+    fi
 
     echo "Downloading stalker-gamma $tag ($asset)"
     mkdir -p "$cli_dir"
@@ -87,8 +89,9 @@ download_cli() {
     trap 'rm -f "$download"' EXIT
     url=https://github.com/$REPO/releases/download/$tag/$(printf %s "$asset" | sed 's/+/%2B/g')
     # some versions of curl succeed on an error that --retry doesn't retry, without writing the file
-    curl -fL --retry 3 --progress-bar -o "$download" "$url" && [ -s "$download" ] ||
+    if ! curl -fL --retry 3 --progress-bar -o "$download" "$url" || [ ! -s "$download" ]; then
         fail "Couldn't download $url"
+    fi
     [ "$(sha256 "$download")" = "$expected" ] ||
         fail "The downloaded $asset doesn't match the SHA-256 GitHub has for it, try again"
 
