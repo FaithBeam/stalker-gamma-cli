@@ -5,6 +5,7 @@ using Serilog.Events;
 using Serilog.Formatting;
 using Serilog.Parsing;
 using stalker_gamma_cli.Models;
+using Stalker.Gamma.AnomalyEngines;
 using Stalker.Gamma.Extensions;
 using Stalker.Gamma.GammaInstallerServices;
 
@@ -14,7 +15,7 @@ namespace stalker_gamma_cli.Utilities;
 /// Writes newline-delimited JSON to stdout for commands run with --json so GUI wrappers can parse the output.
 /// Every line is a single JSON object with a "type" of "log", "progress", "updates", "checksum", "prune", "profile", "profiles",
 /// "mo2SelectedProfile", "mo2Profiles", "mods", "mod", "logsFolder",
-/// "hashProgress", "hashArchive", "offlineBackup", or "result".
+/// "hashProgress", "hashArchive", "offlineBackup", "engine", "engineVersions", or "result".
 /// </summary>
 public static class JsonOutputUtility
 {
@@ -260,6 +261,61 @@ public static class JsonOutputUtility
             )
         );
 
+    public static void WriteEngine(
+        string engine,
+        string version,
+        string asset,
+        string? backupPath
+    ) =>
+        Console.Out.WriteLine(
+            JsonSerializer.Serialize(
+                new JsonEngineMessage
+                {
+                    Engine = engine,
+                    Version = version,
+                    Asset = asset,
+                    BackupPath = backupPath,
+                },
+                JsonOutputCtx.Default.JsonEngineMessage
+            )
+        );
+
+    public static void WriteEngineVersions(
+        AnomalyEngine engine,
+        IList<AnomalyEngineVersion> versions,
+        InstalledAnomalyEngine? installed
+    ) =>
+        Console.Out.WriteLine(
+            JsonSerializer.Serialize(
+                new JsonEngineVersionsMessage
+                {
+                    Engine = engine.Id,
+                    InstalledEngine = installed is null
+                        ? null
+                        : new JsonInstalledEngine
+                        {
+                            Engine = installed.Engine,
+                            Version = installed.Tag,
+                            Asset = installed.Asset,
+                        },
+                    Versions = versions
+                        .Select(x => new JsonEngineVersion
+                        {
+                            Tag = x.Tag,
+                            Name = x.Name,
+                            PublishedAt = x.PublishedAt,
+                            Prerelease = x.Prerelease,
+                            Latest = x.Latest,
+                            Installed = installed?.IsRelease(engine, x.Tag) == true,
+                            Asset = x.Asset,
+                            AssetError = x.AssetError,
+                        })
+                        .ToList(),
+                },
+                JsonOutputCtx.Default.JsonEngineVersionsMessage
+            )
+        );
+
     public static void WriteResult(string command, int exitCode, string? error) =>
         Console.Out.WriteLine(
             JsonSerializer.Serialize(
@@ -480,6 +536,89 @@ public class JsonHashArchiveMessage
     public required string HashType { get; init; }
 }
 
+/// <summary>
+/// The engine anomaly engine install installed
+/// </summary>
+public class JsonEngineMessage
+{
+    public string Type => "engine";
+
+    /// <summary>
+    /// e.g. next-ray, or the GitHub repo of an engine that isn't known
+    /// </summary>
+    public required string Engine { get; init; }
+
+    /// <summary>
+    /// The release's tag
+    /// </summary>
+    public required string Version { get; init; }
+
+    /// <summary>
+    /// The release's file that was installed
+    /// </summary>
+    public required string Asset { get; init; }
+
+    /// <summary>
+    /// The folder the files it replaced were moved into, which anomaly engine restore puts back
+    /// </summary>
+    public required string? BackupPath { get; init; }
+}
+
+/// <summary>
+/// An engine's releases, newest first, as anomaly engine versions lists them
+/// </summary>
+public class JsonEngineVersionsMessage
+{
+    public string Type => "engineVersions";
+    public required string Engine { get; init; }
+    public required List<JsonEngineVersion> Versions { get; init; }
+
+    /// <summary>
+    /// The engine in the active profile's Anomaly folder, which can be another engine or a release
+    /// that isn't listed, or null when it isn't known
+    /// </summary>
+    public required JsonInstalledEngine? InstalledEngine { get; init; }
+}
+
+public class JsonInstalledEngine
+{
+    public required string Engine { get; init; }
+    public required string Version { get; init; }
+    public required string Asset { get; init; }
+}
+
+public class JsonEngineVersion
+{
+    /// <summary>
+    /// What anomaly engine install --tag takes
+    /// </summary>
+    public required string Tag { get; init; }
+    public string? Name { get; init; }
+    public DateTimeOffset? PublishedAt { get; init; }
+    public required bool Prerelease { get; init; }
+
+    /// <summary>
+    /// Whether it's installed without --tag
+    /// </summary>
+    public required bool Latest { get; init; }
+
+    /// <summary>
+    /// Whether it's the engine in the active profile's Anomaly folder. False for all when that
+    /// isn't known.
+    /// </summary>
+    public required bool Installed { get; init; }
+
+    /// <summary>
+    /// The file installed without --asset, or null when there's none or more than one
+    /// </summary>
+    public string? Asset { get; init; }
+
+    /// <summary>
+    /// Why there's no asset
+    /// </summary>
+    public string? AssetError { get; init; }
+}
+
 public class JsonOfflineBackupMessage
 {
     public string Type => "offlineBackup";
@@ -515,6 +654,8 @@ public class JsonResultMessage
 [JsonSerializable(typeof(JsonHashProgressMessage))]
 [JsonSerializable(typeof(JsonHashArchiveMessage))]
 [JsonSerializable(typeof(JsonOfflineBackupMessage))]
+[JsonSerializable(typeof(JsonEngineMessage))]
+[JsonSerializable(typeof(JsonEngineVersionsMessage))]
 [JsonSerializable(typeof(JsonResultMessage))]
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 public partial class JsonOutputCtx : JsonSerializerContext;
