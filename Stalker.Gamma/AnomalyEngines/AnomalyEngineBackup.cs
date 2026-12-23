@@ -236,6 +236,11 @@ public static partial class AnomalyEngineBackup
     }
 
     /// <summary>
+    /// What Finder and Explorer put in a folder that's opened in them
+    /// </summary>
+    private static readonly string[] FileManagerFiles = [".DS_Store", "Thumbs.db", "desktop.ini"];
+
+    /// <summary>
     /// The backed up files, by their path inside the Anomaly folder with / separators
     /// </summary>
     private static List<string> GetFiles(string backupDir) =>
@@ -244,7 +249,10 @@ public static partial class AnomalyEngineBackup
             .Select(x =>
                 Path.GetRelativePath(backupDir, x).Replace(Path.DirectorySeparatorChar, '/')
             )
-            .Where(x => x != ManifestFileName)
+            .Where(x =>
+                x != ManifestFileName
+                && !FileManagerFiles.Contains(Path.GetFileName(x), StringComparer.OrdinalIgnoreCase)
+            )
             .Order(StringComparer.OrdinalIgnoreCase)
             .ToList();
 

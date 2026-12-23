@@ -111,6 +111,25 @@ public class AnomalyEngineBackupTests : IDisposable
     }
 
     [Fact]
+    public async Task Files_from_browsing_the_backup_arent_restored()
+    {
+        _dir.WriteFile("anomaly/.DS_Store", "anomaly's");
+        foreach (var file in new[] { ".DS_Store", "bin/Thumbs.db", "bin/desktop.ini", "bin/a.exe" })
+        {
+            _dir.WriteFile($"engine-backups/2026-12-20_11-03-15_quark_v1.5.5/{file}", "backup's");
+        }
+
+        var result = await AnomalyEngineBackup.RestoreAsync(Backup, Anomaly);
+
+        Assert.Equal(["bin/a.exe"], result.Restored);
+        Assert.Equal("anomaly's", File.ReadAllText(_dir.Join("anomaly/.DS_Store")));
+        Assert.Equal(
+            ["a.exe"],
+            Directory.GetFiles(_dir.Join("anomaly/bin")).Select(Path.GetFileName)
+        );
+    }
+
+    [Fact]
     public void Unreadable_record_is_treated_as_none()
     {
         _dir.WriteFile(
