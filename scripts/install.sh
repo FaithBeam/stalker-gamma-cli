@@ -1,21 +1,23 @@
 #!/bin/sh
 # Downloads the latest stalker-gamma for this computer, creates a profile and runs full-install.
-# For Linux and macOS. On Windows, use install.ps1.
+# With --update, it updates an install instead. For Linux and macOS. On Windows, use install.ps1.
 set -eu
 
 REPO=FaithBeam/stalker-gamma-cli
 
 usage() {
     cat <<'EOF'
-Usage: install.sh [options] [-- full-install options]
+Usage: install.sh [options] [-- full-install or update apply options]
 
 Downloads stalker-gamma, creates a profile and runs full-install, which needs about 150 GB.
+With --update, it runs update apply on the install in --dir instead.
 
 Options:
   --dir <path>             Where to install. Anomaly, GAMMA, the cache and stalker-gamma each get a
                            folder in it. [Default: ~/gamma]
   --name <name>            The name of the profile to create [Default: gamma]
   --download-threads <n>   How many addons to download and extract at the same time [Default: 4]
+  --update                 Update stalker-gamma and GAMMA, keeping user.ltx and the MCM settings
   --version <version>      The stalker-gamma release to download, e.g. 1.52.0 [Default: the latest]
   -y, --yes                Don't ask before installing
   -h, --help               Show this help
@@ -108,10 +110,13 @@ download_cli() {
     "$cli" --version >/dev/null || fail "$cli doesn't run on this computer"
 }
 
-# Creates the profile. One that's already there is only used if it's for the same folder.
+# Creates the profile, except for an update, which needs one. One that's already there is only used if it's for the same folder.
 create_profile() {
     profiles=$("$cli" config list) || fail "Couldn't list the profiles: $profiles"
     if ! printf '%s\n' "$profiles" | sed 's/^-> //; s/^ *//' | grep -Fxq -- "$name"; then
+        if $update; then
+            fail "There's no profile named $name to update. Choose the install's with --name"
+        fi
         "$cli" config create --name "$name" --anomaly "$dir/anomaly" --gamma "$dir/gamma" \
             --cache "$dir/cache" --download-threads "$threads"
         return
@@ -133,16 +138,18 @@ main() {
     threads=4
     version=
     yes=false
+    update=false
     while [ $# -gt 0 ]; do
         case $1 in
             --dir) need_value $# "$1"; dir=$2; shift 2 ;;
             --name) need_value $# "$1"; name=$2; shift 2 ;;
             --download-threads) need_value $# "$1"; threads=$2; shift 2 ;;
             --version) need_value $# "$1"; version=$2; shift 2 ;;
+            --update) update=true; shift ;;
             -y | --yes) yes=true; shift ;;
             -h | --help) usage; exit ;;
             --) shift; break ;;
-            *) usage >&2; fail "Unknown option $1. Put full-install's options after --" ;;
+            *) usage >&2; fail "Unknown option $1. Put full-install's or update apply's options after --" ;;
         esac
     done
     case $dir in
@@ -152,20 +159,29 @@ main() {
     dir=${dir%/}
     command -v curl >/dev/null 2>&1 || fail "curl isn't installed"
 
-    # the closest folder that exists already
-    existing=$dir
-    while [ ! -d "$existing" ]; do existing=$(dirname "$existing"); done
-    free=$(($(df -Pk "$existing" | awk 'NR == 2 { print $4 }') / 1000000))
-    echo "This installs Anomaly and GAMMA into $dir"
-    echo "It needs about 150 GB, $free GB is free."
+    if $update; then
+        if [ ! -d "$dir/anomaly" ] || [ ! -d "$dir/gamma" ]; then
+            fail "GAMMA isn't installed in $dir. Choose the install's folder with --dir"
+        fi
+        echo "This updates stalker-gamma and GAMMA in $dir"
+        set -- update apply --preserve-user-settings --preserve-mcm-settings "$@"
+    else
+        # the closest folder that exists already
+        existing=$dir
+        while [ ! -d "$existing" ]; do existing=$(dirname "$existing"); done
+        free=$(($(df -Pk "$existing" | awk 'NR == 2 { print $4 }') / 1000000))
+        echo "This installs Anomaly and GAMMA into $dir"
+        echo "It needs about 150 GB, $free GB is free."
+        set -- full-install "$@"
+    fi
     if ! $yes; then
         # stdin is the script itself with curl | sh
-        { : </dev/tty; } 2>/dev/null || fail "Can't ask whether to install without a terminal, pass --yes"
+        { : </dev/tty; } 2>/dev/null || fail "Can't ask whether to continue without a terminal, pass --yes"
         printf 'Continue? [y/N] '
         read -r answer </dev/tty
         case $answer in
             [yY] | [yY][eE][sS]) ;;
-            *) echo "Nothing was installed"; exit 1 ;;
+            *) echo "Nothing was changed"; exit 1 ;;
         esac
     fi
 
@@ -175,9 +191,14 @@ main() {
     download_cli
     create_profile
 
-    if ! "$cli" full-install "$@"; then
-        echo "The install failed. To continue it, run:" >&2
-        echo "  ${APPIMAGE_EXTRACT_AND_RUN:+APPIMAGE_EXTRACT_AND_RUN=1 }\"$cli\" full-install --resume" >&2
+    if ! "$cli" "$@"; then
+        if $update; then
+            resume="update apply --preserve-user-settings --preserve-mcm-settings --resume"
+        else
+            resume="full-install --resume"
+        fi
+        echo "It failed. To continue it, run:" >&2
+        echo "  ${APPIMAGE_EXTRACT_AND_RUN:+APPIMAGE_EXTRACT_AND_RUN=1 }\"$cli\" $resume" >&2
         exit 1
     fi
 }

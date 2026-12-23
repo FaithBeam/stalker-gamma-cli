@@ -38,6 +38,8 @@ irm https://raw.githubusercontent.com/FaithBeam/stalker-gamma-cli/master/scripts
 
 Download [the script](scripts) and run it with `--dir <path>` (`-Dir <path>` on Windows) to install somewhere else. `sh install.sh --help` and `Get-Help .\install.ps1 -Detailed` list the options.
 
+To update stalker-gamma and GAMMA later, run the script with `--update` (`-Update` on Windows). It keeps your `user.ltx` and MCM settings.
+
 The guides cover creating a profile, running `full-install`, and setting up Wine/Proton or a Sikarugir bottle on Linux and macOS.
 
 ## Update

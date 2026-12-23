@@ -3,7 +3,8 @@
 Downloads the latest stalker-gamma for this computer, creates a profile and runs full-install.
 
 .DESCRIPTION
-For Windows. On Linux and macOS, use install.sh. A full install needs about 150 GB.
+For Windows. On Linux and macOS, use install.sh. A full install needs about 150 GB. With -Update, it
+runs update apply on the install in -Dir instead.
 
 .PARAMETER Dir
 Where to install. Anomaly, GAMMA, the cache and stalker-gamma each get a folder in it.
@@ -14,6 +15,9 @@ The name of the profile to create.
 .PARAMETER DownloadThreads
 How many addons to download and extract at the same time.
 
+.PARAMETER Update
+Update stalker-gamma and GAMMA instead, keeping user.ltx and the MCM settings.
+
 .PARAMETER Version
 The stalker-gamma release to download, e.g. 1.52.0. Defaults to the latest.
 
@@ -21,8 +25,8 @@ The stalker-gamma release to download, e.g. 1.52.0. Defaults to the latest.
 Don't ask before installing.
 
 .PARAMETER InstallArgs
-The options for full-install. The default excludes the folders from Windows Defender and enables
-long paths, which asks for administrator rights.
+The options for full-install, or for update apply with -Update. The default for full-install excludes
+the folders from Windows Defender and enables long paths, which asks for administrator rights.
 
 .EXAMPLE
 .\install.ps1 -Dir D:\Games\gamma -InstallArgs '--enable-long-paths', '--use-anomaly-mirror'
@@ -32,9 +36,10 @@ param(
     [string]$Dir = (Join-Path $HOME 'gamma'),
     [string]$Name = 'gamma',
     [int]$DownloadThreads = 2,
+    [switch]$Update,
     [string]$Version,
     [switch]$Yes,
-    [string[]]$InstallArgs = @('--add-folders-to-win-defender-exclusion', '--enable-long-paths')
+    [string[]]$InstallArgs
 )
 
 # In a script block so that a failure stops the script, but doesn't close the terminal with irm | iex
@@ -61,13 +66,28 @@ param(
 
     $Dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Dir)
     $Dir = $Dir.TrimEnd('\')
-    Write-Host "This installs Anomaly and GAMMA into $Dir"
-    $drive = Get-PSDrive -Name $Dir.Substring(0, 1) -PSProvider FileSystem -ErrorAction SilentlyContinue
-    $free = if ($drive) { ", $([math]::Floor($drive.Free / 1e9)) GB is free" }
-    Write-Host "It needs about 150 GB$free."
+    $anomaly = Join-Path $Dir 'anomaly'
+    $gamma = Join-Path $Dir 'gamma'
+    if ($Update) {
+        if (-not (Test-Path $anomaly) -or -not (Test-Path $gamma)) {
+            throw "GAMMA isn't installed in $Dir. Choose the install's folder with -Dir"
+        }
+        Write-Host "This updates stalker-gamma and GAMMA in $Dir"
+        $command = @('update', 'apply', '--preserve-user-settings', '--preserve-mcm-settings')
+    }
+    else {
+        Write-Host "This installs Anomaly and GAMMA into $Dir"
+        $drive = Get-PSDrive -Name $Dir.Substring(0, 1) -PSProvider FileSystem -ErrorAction SilentlyContinue
+        $free = if ($drive) { ", $([math]::Floor($drive.Free / 1e9)) GB is free" }
+        Write-Host "It needs about 150 GB$free."
+        $command = @('full-install')
+        if (-not $InstallArgs) {
+            $InstallArgs = @('--add-folders-to-win-defender-exclusion', '--enable-long-paths')
+        }
+    }
     # a string even without an answer, since nothing -notmatch anything is false
     if (-not $Yes -and [string](Read-Host 'Continue? [y/N]') -notmatch '^(y|yes)$') {
-        Write-Host 'Nothing was installed'
+        Write-Host 'Nothing was changed'
         return
     }
 
@@ -96,8 +116,8 @@ param(
     }
     $cli = Join-Path $cliDir 'stalker-gamma.exe'
 
-    # Create the profile. One that's already there is only used if it's for the same folder.
-    $anomaly = Join-Path $Dir 'anomaly'
+    # Create the profile, except for an update, which needs one. One that's already there is only used
+    # if it's for the same folder.
     $profiles = @(& $cli config list)
     if ($LASTEXITCODE -ne 0) { throw "Couldn't list the profiles: $profiles" }
     if (($profiles -replace '^-> ' -replace '^ *') -ccontains $Name) {
@@ -109,14 +129,18 @@ param(
         }
         Write-Host "Using the profile $Name, which is already there"
     }
+    elseif ($Update) {
+        throw "There's no profile named $Name to update. Choose the install's with -Name"
+    }
     else {
-        & $cli config create --name $Name --anomaly $anomaly --gamma (Join-Path $Dir 'gamma') `
+        & $cli config create --name $Name --anomaly $anomaly --gamma $gamma `
             --cache (Join-Path $Dir 'cache') --download-threads $DownloadThreads
         if ($LASTEXITCODE -ne 0) { throw "Couldn't create the profile $Name" }
     }
 
-    & $cli full-install @InstallArgs
+    $arguments = $command + @($InstallArgs | Where-Object { $_ })
+    & $cli @arguments
     if ($LASTEXITCODE -ne 0) {
-        throw "The install failed. To continue it, run: & '$cli' full-install --resume"
+        throw "It failed. To continue it, run: & '$cli' $command --resume"
     }
 }

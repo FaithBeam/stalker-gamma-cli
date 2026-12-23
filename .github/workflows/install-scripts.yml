@@ -1,6 +1,7 @@
 name: Install scripts
 
-# Runs the install scripts with the latest release, up to full-install, which only prints its help
+# Runs the install scripts with the latest release, up to full-install and update apply, which only
+# print their help. Also after each release, since it can change what the scripts rely on.
 on:
   push:
     branches: [master]
@@ -11,6 +12,8 @@ on:
     paths:
       - scripts/**
       - .github/workflows/install-scripts.yml
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -50,6 +53,22 @@ jobs:
         run: |
           sh scripts/install.sh --yes -- --help | tee output.txt
           grep "Using the profile gamma" output.txt
+
+      - name: Update
+        run: |
+          if sh scripts/install.sh --yes --update -- --help 2> error.txt; then
+            exit 1
+          fi
+          grep "isn't installed in" error.txt
+
+          mkdir -p "$HOME/gamma/anomaly" "$HOME/gamma/gamma"
+          sh scripts/install.sh --yes --update -- --help | tee output.txt
+          grep "^Usage: update apply" output.txt
+
+          if sh scripts/install.sh --yes --update --name missing -- --help 2> error.txt; then
+            exit 1
+          fi
+          grep "no profile named missing" error.txt
 
       - name: Refuse another folder's profile
         run: |
@@ -96,6 +115,23 @@ jobs:
 
       - name: Run it again
         run: ./scripts/install.ps1 -Yes -InstallArgs '--help'
+
+      - name: Update
+        run: |
+          $message = ''
+          try { ./scripts/install.ps1 -Yes -Update -InstallArgs '--help' } catch { $message = "$_" }
+          $message
+          if ($message -notmatch "isn't installed in") { throw 'It was not refused' }
+
+          New-Item -ItemType Directory -Force "$HOME\gamma\anomaly", "$HOME\gamma\gamma" | Out-Null
+          $output = ./scripts/install.ps1 -Yes -Update -InstallArgs '--help'
+          $output
+          if (-not ($output -match '^Usage: update apply')) { throw 'update apply was not run' }
+
+          $message = ''
+          try { ./scripts/install.ps1 -Yes -Update -Name missing -InstallArgs '--help' } catch { $message = "$_" }
+          $message
+          if ($message -notmatch 'no profile named missing') { throw 'It was not refused' }
 
       - name: Refuse another folder's profile
         run: |
