@@ -24,6 +24,20 @@ A full install needs about **150 GB** of free space.
 | Linux   | `yay -S stalker-gamma-cli-bin` or the AppImage from [Releases](https://github.com/FaithBeam/stalker-gamma-cli/releases) | [Linux Install](https://github.com/FaithBeam/stalker-gamma-cli/wiki/Linux-Install)     |
 | macOS   | `brew tap faithbeam/stalker-gamma && brew install --cask stalker-gamma`                              | [macOS Install](https://github.com/FaithBeam/stalker-gamma-cli/wiki/MacOS-Install)     |
 
+Or use an install script. It downloads the CLI from the latest release, creates a profile and runs `full-install`, all in `~/gamma`:
+
+```bash
+# Linux and macOS
+curl -fsSL https://raw.githubusercontent.com/FaithBeam/stalker-gamma-cli/master/scripts/install.sh | sh
+```
+
+```powershell
+# Windows
+irm https://raw.githubusercontent.com/FaithBeam/stalker-gamma-cli/master/scripts/install.ps1 | iex
+```
+
+Download [the script](scripts) and run it with `--dir <path>` (`-Dir <path>` on Windows) to install somewhere else. `sh install.sh --help` and `Get-Help .\install.ps1 -Detailed` list the options.
+
 The guides cover creating a profile, running `full-install`, and setting up Wine/Proton or a Sikarugir bottle on Linux and macOS.
 
 ## Update
