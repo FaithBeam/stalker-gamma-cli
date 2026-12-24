@@ -322,6 +322,7 @@ public static class CurlHttp
 
     private static readonly HashSet<string> Impersonations =
     [
+        "chrome154",
         "chrome152",
         "chrome152_macos",
         "chrome151",

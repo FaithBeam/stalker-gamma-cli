@@ -33,6 +33,7 @@ public class BrowserSessionTests
         "Mozilla/5.0 (Android 15; Mobile; rv:{0}.0) Gecko/{0}.0 Firefox/{0}.0";
 
     [Theory]
+    [InlineData(MacChrome, 154, "chrome154")]
     [InlineData(MacChrome, 152, "chrome152_macos")]
     [InlineData(WindowsChrome, 152, "chrome152")]
     [InlineData(MacChrome, 151, "chrome151_macos")]
@@ -55,11 +56,12 @@ public class BrowserSessionTests
     }
 
     [Theory]
+    [InlineData(MacChrome, 158, "chrome154", "Chrome 154 on macOS, not your Chrome 158 on macOS")]
     [InlineData(
-        MacChrome,
-        158,
-        "chrome152_macos",
-        "Chrome 152 on macOS, not your Chrome 158 on macOS"
+        WindowsChrome,
+        154,
+        "chrome152",
+        "Chrome 152 on Windows, not your Chrome 154 on Windows"
     )]
     [InlineData(
         WindowsChrome,
@@ -134,6 +136,7 @@ public class BrowserSessionTests
     }
 
     [Theory]
+    [InlineData(LinuxFirefox, 160, "firefox160")]
     [InlineData(LinuxFirefox, 155, "firefox155")]
     [InlineData(WindowsFirefox, 153, "firefox153")]
     [InlineData(MacFirefox, 147, "firefox147")]
@@ -154,7 +157,8 @@ public class BrowserSessionTests
     }
 
     [Theory]
-    [InlineData(158, "firefox155", "Firefox 155, not your Firefox 158.")]
+    [InlineData(162, "firefox160", "Firefox 160, not your Firefox 162.")]
+    [InlineData(157, "firefox155", "Firefox 155, not your Firefox 157.")]
     [InlineData(150, "firefox153", "Firefox 153, not your Firefox 150.")]
     [InlineData(140, "firefox144", "Firefox 144, not your Firefox 140.")]
     [InlineData(115, "firefox133", "Firefox 133, not your Firefox 115.")]
