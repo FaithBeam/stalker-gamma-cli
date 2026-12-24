@@ -16,5 +16,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Stalker.Gamma\Stalker.Gamma.csproj" />
+    <ProjectReference Include="..\stalker-gamma-mod-list\stalker-gamma-mod-list.csproj" />
   </ItemGroup>
 </Project>

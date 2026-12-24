@@ -1,0 +1,47 @@
+name: Mod list
+
+# Reads some of the mod list's pages from ModDB and compares them with stalker-gamma.com's list, to
+# see whether the scraper works, and whether ModDB lets GitHub's runners in
+on:
+  push:
+    paths:
+      - stalker-gamma-mod-list/**
+      - LibCurlImpersonate/**
+      - .github/workflows/mod-list.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mod-list
+  cancel-in-progress: true
+
+jobs:
+  scrape:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Build
+        run: |
+          dotnet publish stalker-gamma-mod-list -c Release -o out
+          # the version the Linux build uses
+          version=$(sed -n 's/^CURL_IMPERSONATE_VERSION = //p' build/linux/Makefile)
+          mkdir curl
+          curl -fsSL --retry 3 "https://github.com/lexiforest/curl-impersonate/releases/download/$version/libcurl-impersonate-$version.x86_64-linux-gnu.tar.gz" | tar -xz -C curl
+          cp curl/libcurl-impersonate.so.4.8.0 out/libcurl-impersonate.so
+
+      # the last four have the page of another addon in the list, or none
+      - name: Read some pages
+        run: >
+          dotnet out/stalker-gamma-mod-list.dll
+          --only 209799,183466,187906,208786,212035,228370,213337,223861,208351,222467
+          --compare https://stalker-gamma.com/api/client/v1/mods/list
