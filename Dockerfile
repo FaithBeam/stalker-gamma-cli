@@ -18,8 +18,8 @@ ARG DOTNET_VERSION=10.0
 # ---------------------------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_VERSION} AS native
 ARG TARGETARCH
-ARG SEVENZIP_VERSION=2603
-ARG CURL_IMPERSONATE_VERSION=v2.3.3
+ARG SEVENZIP_VERSION=26.06
+ARG CURL_IMPERSONATE_VERSION=v2.5.0
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl g++ make xz-utils \
@@ -36,7 +36,7 @@ RUN case "$TARGETARCH" in \
         *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac \
     && mkdir 7zip \
-    && curl -fsSL "https://www.7-zip.org/a/7z${SEVENZIP_VERSION}-src.tar.xz" | tar -xJ -C 7zip \
+    && curl -fsSL "https://github.com/ip7z/7zip/releases/download/${SEVENZIP_VERSION}/7z$(echo "$SEVENZIP_VERSION" | tr -d .)-src.tar.xz" | tar -xJ -C 7zip \
     && make -j"$(nproc)" -C 7zip/CPP/7zip/Bundles/Format7zF -f ../../$mak \
         CFLAGS_WARN_WALL="-Wall -Wextra" \
     && cp "7zip/CPP/7zip/Bundles/Format7zF/$out/7z.so" /native/7z.so \
