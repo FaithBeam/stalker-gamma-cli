@@ -9,7 +9,9 @@ public sealed class ModDbClient(TimeSpan delay)
 
     public int Requests { get; private set; }
 
-    public async Task<string> FetchAsync(string url, CancellationToken ct)
+    /// <returns>The page's HTML, null when it doesn't exist</returns>
+    /// <exception cref="ModListException">When ModDB can't be reached or challenges it</exception>
+    public async Task<string?> FetchAsync(string url, CancellationToken ct)
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -32,6 +34,10 @@ public sealed class ModDbClient(TimeSpan delay)
                 if (response.StatusCode == 200)
                 {
                     return response.Body;
+                }
+                if (response.StatusCode == 404)
+                {
+                    return null;
                 }
                 problem = $"HTTP {response.StatusCode}";
             }

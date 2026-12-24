@@ -6,8 +6,8 @@ namespace Stalker.Gamma.ModList;
 /// Adds the file name and MD5 from ModDB to GAMMA's modpack_maker_list.txt. The lines are separated
 /// by tabs: download link, instructions, author, name, addon page, file name, MD5.
 /// </summary>
-/// <param name="fetch">Gets a page's HTML</param>
-public sealed partial class ModListBuilder(Func<string, CancellationToken, Task<string>> fetch)
+/// <param name="fetch">Gets a page's HTML, null when it doesn't exist</param>
+public sealed partial class ModListBuilder(Func<string, CancellationToken, Task<string?>> fetch)
 {
     // many lines are for the same addon
     private readonly Dictionary<string, AddonPage> _pagesById = [];
@@ -24,6 +24,7 @@ public sealed partial class ModListBuilder(Func<string, CancellationToken, Task<
     )
     {
         var result = new List<string>();
+        var problems = new List<string>();
         foreach (var line in list.TrimEnd('\r', '\n').Split('\n').Select(l => l.TrimEnd('\r')))
         {
             var id = DownloadId(line);
@@ -31,9 +32,20 @@ public sealed partial class ModListBuilder(Func<string, CancellationToken, Task<
             {
                 continue;
             }
-            result.Add(id is null ? line : await AddMetadataAsync(line, id, ct));
+            try
+            {
+                result.Add(id is null ? line : await AddMetadataAsync(line, id, ct));
+            }
+            catch (PageFormatException e)
+            {
+                problems.Add($"{e.Message}, for {line}");
+            }
         }
-        return result;
+        return problems.Count == 0
+            ? result
+            : throw new ModListException(
+                $"{problems.Count} lines are incomplete\n{string.Join('\n', problems)}"
+            );
     }
 
     /// <returns>The id in a line's ModDB download link, null when it isn't from ModDB</returns>
@@ -45,31 +57,25 @@ public sealed partial class ModListBuilder(Func<string, CancellationToken, Task<
         var columns = line.Split('\t');
         if (columns.Length < 4)
         {
-            throw new ModListException($"The line has too few columns: {line}");
+            throw new PageFormatException("The line has too few columns");
         }
-        var pageUrl = columns.ElementAtOrDefault(4)?.Trim() ?? "";
-        try
+        // Cloudflare challenges ModDB's addresses that end with a slash
+        var pageUrl = columns.ElementAtOrDefault(4)?.Trim().TrimEnd('/') ?? "";
+        if (!_pagesById.TryGetValue(id, out var page))
         {
-            if (!_pagesById.TryGetValue(id, out var page))
-            {
-                page = await GetPageAsync(id, pageUrl, ct);
-                _pagesById.Add(id, page);
-            }
-            return string.Join(
-                '\t',
-                columns[0].Trim(),
-                columns[1].TrimEnd(),
-                columns[2],
-                columns[3],
-                Address(pageUrl, page),
-                page.Filename,
-                page.Md5
-            );
+            page = await GetPageAsync(id, pageUrl, ct);
+            _pagesById.Add(id, page);
         }
-        catch (PageFormatException e)
-        {
-            throw new ModListException($"{e.Message}, for {columns[0]} ({pageUrl})", e);
-        }
+        return string.Join(
+            '\t',
+            columns[0].Trim(),
+            columns[1].TrimEnd(),
+            columns[2],
+            columns[3],
+            Address(pageUrl, page),
+            page.Filename,
+            page.Md5
+        );
     }
 
     /// <summary>
@@ -92,25 +98,30 @@ public sealed partial class ModListBuilder(Func<string, CancellationToken, Task<
 
     private async Task<AddonPage> GetPageAsync(string id, string pageUrl, CancellationToken ct)
     {
-        if (IsModDb(pageUrl))
+        if (IsModDb(pageUrl) && await fetch(pageUrl, ct) is { } listedPage)
         {
-            var page = AddonPage.Parse(await fetch(pageUrl, ct));
+            var page = AddonPage.Parse(listedPage);
             if (page.DownloadId == id)
             {
                 return page;
             }
         }
 
-        // The list has another addon's page, or none. The download is what's installed, so use the
+        // The list has another addon's page, one that's gone, or none. The download is what's installed, so use the
         // page of that instead.
-        var startPage = await fetch($"{ModDb}addons/start/{id}", ct);
-        var ownPage = AddonPage.Parse(await fetch(AddonPage.ParseCanonicalUrl(startPage), ct));
+        var startPage = await FetchExistingAsync($"{ModDb}addons/start/{id}", ct);
+        var ownPage = AddonPage.Parse(
+            await FetchExistingAsync(AddonPage.ParseCanonicalUrl(startPage), ct)
+        );
         return ownPage.DownloadId == id
             ? ownPage
             : throw new PageFormatException(
                 $"{ownPage.Url} is for the download {ownPage.DownloadId} instead of {id}"
             );
     }
+
+    private async Task<string> FetchExistingAsync(string url, CancellationToken ct) =>
+        await fetch(url, ct) ?? throw new PageFormatException($"{url} doesn't exist");
 
     [GeneratedRegex(@"^\s*https://www\.moddb\.com/addons/start/(\d+)")]
     private static partial Regex StartLinkRegex();

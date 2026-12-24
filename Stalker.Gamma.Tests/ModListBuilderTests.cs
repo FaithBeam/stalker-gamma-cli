@@ -15,7 +15,7 @@ public class ModListBuilderTests
             (url, _) =>
             {
                 _fetched.Add(url);
-                return Task.FromResult(_pages[url]);
+                return Task.FromResult(_pages.GetValueOrDefault(url));
             }
         ).BuildAsync(list, only.Length == 0 ? null : only.ToHashSet());
 
@@ -56,6 +56,7 @@ public class ModListBuilderTests
 
     [Theory]
     [InlineData($"\t{ModDb}/addons/wrong")]
+    [InlineData($"\t{ModDb}/addons/gone")]
     [InlineData("\t")]
     [InlineData("")]
     public async Task Uses_the_page_of_the_download_when_the_list_has_another(string pageColumn)
@@ -71,6 +72,16 @@ public class ModListBuilderTests
     }
 
     [Fact]
+    public async Task Fetches_an_address_without_its_last_slash()
+    {
+        _pages[$"{ModDb}/addons/a"] = Page($"{ModDb}/addons/a", "1", "a.zip");
+
+        await Build($"{ModDb}/addons/start/1\t0\t - Me\t A\t {ModDb}/addons/a/ ");
+
+        Assert.Equal([$"{ModDb}/addons/a"], _fetched);
+    }
+
+    [Fact]
     public async Task Fetches_an_addon_once()
     {
         _pages[$"{ModDb}/addons/a"] = Page($"{ModDb}/addons/a", "1", "a.zip");
@@ -81,15 +92,18 @@ public class ModListBuilderTests
     }
 
     [Fact]
-    public async Task Fails_when_the_metadata_is_missing()
+    public async Task Fails_with_every_incomplete_line()
     {
         _pages[$"{ModDb}/addons/a"] = Page($"{ModDb}/addons/a", "1", "a.zip", md5: "");
 
         var e = await Assert.ThrowsAsync<ModListException>(() =>
-            Build($"{ModDb}/addons/start/1\t0\t - Me\t A\t{ModDb}/addons/a")
+            Build(
+                $"{ModDb}/addons/start/1\t0\t - Me\t A\t{ModDb}/addons/a\n{ModDb}/addons/start/2\t0\t - Me\t B\t{ModDb}/addons/b"
+            )
         );
+        Assert.Contains("2 lines are incomplete", e.Message);
         Assert.Contains("MD5", e.Message);
-        Assert.Contains("addons/start/1", e.Message);
+        Assert.Contains($"{ModDb}/addons/start/2 doesn't exist", e.Message);
     }
 
     [Fact]
