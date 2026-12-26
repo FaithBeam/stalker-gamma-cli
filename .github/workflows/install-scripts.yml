@@ -1,0 +1,218 @@
+name: Install scripts
+
+# Runs the install scripts with the latest release, up to full-install and update apply, which only
+# print their help. Also after each release, since it can change what the scripts rely on.
+on:
+  push:
+    branches: [master]
+    paths:
+      - scripts/**
+      - .github/workflows/install-scripts.yml
+  pull_request:
+    paths:
+      - scripts/**
+      - .github/workflows/install-scripts.yml
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GITHUB_TOKEN: ${{ github.token }}
+
+jobs:
+  unix:
+    name: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm, macos-15-intel, macos-26]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Shellcheck
+        if: matrix.runner == 'ubuntu-22.04'
+        run: shellcheck scripts/install.sh
+
+      - name: Install
+        run: |
+          # piped, as in the README
+          sh -s -- --yes -- --help < scripts/install.sh | tee output.txt
+          grep -q "^Usage: full-install" output.txt
+
+          # the AppImage needs this without FUSE
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          "$HOME/gamma/stalker-gamma-cli/stalker-gamma" config info | tee info.txt
+          grep -Fx "Anomaly: $HOME/gamma/anomaly" info.txt
+
+      - name: Run it again
+        run: |
+          sh scripts/install.sh --yes -- --help | tee output.txt
+          grep "Using the profile gamma" output.txt
+
+      - name: Change the download threads
+        run: |
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          cli=$HOME/gamma/stalker-gamma-cli/stalker-gamma
+          "$cli" config info | grep -Fx "DownloadThreads: 4"
+          sh scripts/install.sh --yes --download-threads 1 -- --help
+          "$cli" config info | grep -Fx "DownloadThreads: 1"
+
+      - name: Ask for --yes without a terminal
+        run: |
+          # a new session has no terminal
+          if python3 -c 'import subprocess, sys; sys.exit(subprocess.run(["sh", "scripts/install.sh"], start_new_session=True).returncode)' 2> error.txt; then
+            exit 1
+          fi
+          grep -- "pass --yes" error.txt
+
+      - name: Update
+        run: |
+          if sh scripts/install.sh --yes --update -- --help 2> error.txt; then
+            exit 1
+          fi
+          grep "isn't installed in" error.txt
+
+          mkdir -p "$HOME/gamma/anomaly" "$HOME/gamma/gamma"
+          sh scripts/install.sh --yes --update -- --help | tee output.txt
+          grep "^Usage: update apply" output.txt
+
+          sh scripts/install.sh --yes -- --help | tee output.txt
+          grep "resets user.ltx" output.txt
+
+          if sh scripts/install.sh --yes --update --name missing -- --help 2> error.txt; then
+            exit 1
+          fi
+          grep "no profile named missing" error.txt
+
+      - name: Refuse another folder's profile
+        run: |
+          if sh scripts/install.sh --yes --dir "$RUNNER_TEMP/other folder" -- --help 2> error.txt; then
+            exit 1
+          fi
+          grep "already a profile named gamma" error.txt
+
+          # only its GAMMA is in another folder
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          cli=$HOME/gamma/stalker-gamma-cli/stalker-gamma
+          "$cli" config set gamma "$RUNNER_TEMP/elsewhere"
+          if sh scripts/install.sh --yes -- --help 2> error.txt; then
+            exit 1
+          fi
+          grep "already a profile named gamma" error.txt
+          "$cli" config set gamma "$HOME/gamma/gamma"
+
+      - name: Install into a folder with a space
+        run: sh scripts/install.sh --yes --name other --dir "$RUNNER_TEMP/other folder" -- --help
+
+      - name: Fail when full-install fails
+        run: |
+          if sh scripts/install.sh --yes -- --not-an-option "it's" 2> error.txt; then
+            exit 1
+          fi
+          grep -F -- "full-install --not-an-option 'it'\\''s' --resume" error.txt
+
+  windows:
+    name: ${{ matrix.runner }} (${{ matrix.shell }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, windows-11-arm]
+        # Windows PowerShell 5.1, which Windows comes with, and PowerShell 7
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install
+        run: |
+          $output = ./scripts/install.ps1 -Yes -InstallArgs '--help'
+          $output
+          if (-not ($output -match '^Usage: full-install')) { throw 'full-install was not run' }
+
+          $info = & "$HOME\gamma\stalker-gamma-cli\stalker-gamma.exe" config info
+          $info
+          if ($info -notcontains "Anomaly: $HOME\gamma\anomaly") { throw 'The profile is wrong' }
+
+      - name: Run it again
+        run: ./scripts/install.ps1 -Yes -InstallArgs '--help'
+
+      - name: Change the download threads
+        run: |
+          $cli = "$HOME\gamma\stalker-gamma-cli\stalker-gamma.exe"
+          if ((& $cli config info) -notcontains 'DownloadThreads: 2') { throw 'The default is wrong' }
+          ./scripts/install.ps1 -Yes -DownloadThreads 1 -InstallArgs '--help'
+          if ((& $cli config info) -notcontains 'DownloadThreads: 1') { throw 'They were not changed' }
+
+      - name: Run it with the README's commands
+        run: |
+          powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Yes -InstallArgs --help
+          if ($LASTEXITCODE -ne 0) { throw 'It failed with -File' }
+          # as with irm | iex, which can't pass -Yes. Without an answer, nothing is changed.
+          '' | powershell -Command "Get-Content -Raw scripts/install.ps1 | iex"
+          if ($LASTEXITCODE -ne 0) { throw 'It failed with iex' }
+
+      - name: Update
+        run: |
+          $message = ''
+          try { ./scripts/install.ps1 -Yes -Update -InstallArgs '--help' } catch { $message = "$_" }
+          $message
+          if ($message -notmatch "isn't installed in") { throw 'It was not refused' }
+
+          New-Item -ItemType Directory -Force "$HOME\gamma\anomaly", "$HOME\gamma\gamma" | Out-Null
+          $output = ./scripts/install.ps1 -Yes -Update -InstallArgs '--help'
+          $output
+          if (-not ($output -match '^Usage: update apply')) { throw 'update apply was not run' }
+
+          $message = ''
+          try { ./scripts/install.ps1 -Yes -Update -Name missing -InstallArgs '--help' } catch { $message = "$_" }
+          $message
+          if ($message -notmatch 'no profile named missing') { throw 'It was not refused' }
+
+      - name: Refuse another folder's profile
+        run: |
+          $message = ''
+          try { ./scripts/install.ps1 -Yes -Dir "$env:RUNNER_TEMP\other folder" -InstallArgs '--help' }
+          catch { $message = "$_" }
+          $message
+          if ($message -notmatch 'already a profile named gamma') { throw 'It was not refused' }
+
+          # only its GAMMA is in another folder
+          $cli = "$HOME\gamma\stalker-gamma-cli\stalker-gamma.exe"
+          & $cli config set gamma "$env:RUNNER_TEMP\elsewhere"
+          $message = ''
+          try { ./scripts/install.ps1 -Yes -InstallArgs '--help' } catch { $message = "$_" }
+          $message
+          if ($message -notmatch 'already a profile named gamma') { throw 'It was not refused' }
+          & $cli config set gamma "$HOME\gamma\gamma"
+
+      - name: Install into a folder with a space
+        run: ./scripts/install.ps1 -Yes -Name other -Dir "$env:RUNNER_TEMP\other folder" -InstallArgs '--help'
+
+      - name: Install into a folder with brackets and other scripts' letters
+        run: |
+          # not in the console's code page. Written as numbers, since Windows PowerShell reads this as ANSI.
+          $letters = -join [char[]](0x418, 0x433, 0x440, 0x44B)
+          $dir = "$env:RUNNER_TEMP\[$letters]"
+          ./scripts/install.ps1 -Yes -Name letters -Dir $dir -InstallArgs '--help'
+          New-Item -ItemType Directory -Force "$dir\anomaly", "$dir\gamma" | Out-Null
+          $output = ./scripts/install.ps1 -Yes -Update -Name letters -Dir $dir -InstallArgs '--help'
+          if (-not ($output -match '^Usage: update apply')) { throw 'update apply was not run' }
+
+      - name: Fail when full-install fails
+        run: |
+          $message = ''
+          try { ./scripts/install.ps1 -Yes -InstallArgs '--not-an-option', "it's" }
+          catch { $message = "$_" }
+          $message
+          if ($message -notmatch "full-install --not-an-option 'it''s' --resume") { throw 'It did not fail' }
+          # the exit code of stalker-gamma, which was meant to fail
+          exit 0

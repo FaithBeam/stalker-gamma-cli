@@ -24,6 +24,36 @@ A full install needs about **150 GB** of free space.
 | Linux   | `yay -S stalker-gamma-cli-bin` or the AppImage from [Releases](https://github.com/FaithBeam/stalker-gamma-cli/releases) | [Linux Install](https://github.com/FaithBeam/stalker-gamma-cli/wiki/Linux-Install)     |
 | macOS   | `brew tap faithbeam/stalker-gamma && brew install --cask stalker-gamma`                              | [macOS Install](https://github.com/FaithBeam/stalker-gamma-cli/wiki/MacOS-Install)     |
 
+Or use an install script. It downloads the CLI from the latest release, creates a profile and runs `full-install`, all in `~/gamma`:
+
+```bash
+# Linux and macOS
+curl -fsSL https://raw.githubusercontent.com/FaithBeam/stalker-gamma-cli/master/scripts/install.sh | sh
+```
+
+```powershell
+# Windows
+irm https://raw.githubusercontent.com/FaithBeam/stalker-gamma-cli/master/scripts/install.ps1 | iex
+```
+
+To install somewhere else, or to update stalker-gamma and GAMMA later, download [the script](scripts) and run it with options:
+
+```bash
+# Linux and macOS
+sh install.sh --dir <path>
+sh install.sh --update
+```
+
+```powershell
+# Windows
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Dir <path>
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Update
+```
+
+An update also needs the `--dir` (`-Dir`) of an install that's somewhere else. It keeps your `user.ltx` and MCM settings. Running the script again without `--update` (`-Update`) resets them.
+
+`sh install.sh --help` and `Get-Help .\install.ps1 -Detailed` list the options.
+
 The guides cover creating a profile, running `full-install`, and setting up Wine/Proton or a Sikarugir bottle on Linux and macOS.
 
 ## Update
