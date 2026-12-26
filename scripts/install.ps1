@@ -13,7 +13,8 @@ Where to install. Anomaly, GAMMA, the cache and stalker-gamma each get a folder 
 The name of the profile to create.
 
 .PARAMETER DownloadThreads
-How many addons to download and extract at the same time.
+How many addons to download and extract at the same time. Defaults to 2. For a profile that's already
+there, this changes its setting.
 
 .PARAMETER Update
 Update stalker-gamma and GAMMA instead, keeping user.ltx and the MCM settings.
@@ -35,7 +36,7 @@ the folders from Windows Defender and enables long paths, which asks for adminis
 param(
     [string]$Dir = (Join-Path $HOME 'gamma'),
     [string]$Name = 'gamma',
-    [int]$DownloadThreads = 2,
+    [Nullable[int]]$DownloadThreads,
     [switch]$Update,
     [string]$Version,
     [switch]$Yes,
@@ -68,8 +69,9 @@ param(
     $Dir = $Dir.TrimEnd('\')
     $anomaly = Join-Path $Dir 'anomaly'
     $gamma = Join-Path $Dir 'gamma'
+    $installed = (Test-Path -LiteralPath $anomaly) -and (Test-Path -LiteralPath $gamma)
     if ($Update) {
-        if (-not (Test-Path $anomaly) -or -not (Test-Path $gamma)) {
+        if (-not $installed) {
             throw "GAMMA isn't installed in $Dir. Choose the install's folder with -Dir"
         }
         Write-Host "This updates stalker-gamma and GAMMA in $Dir"
@@ -80,6 +82,10 @@ param(
         $drive = Get-PSDrive -Name $Dir.Substring(0, 1) -PSProvider FileSystem -ErrorAction SilentlyContinue
         $free = if ($drive) { ", $([math]::Floor($drive.Free / 1e9)) GB is free" }
         Write-Host "It needs about 150 GB$free."
+        if ($installed) {
+            Write-Host 'Warning: GAMMA is already in this folder. Installing it again resets user.ltx and the MCM settings.'
+            Write-Host "To keep them, use -Update, or -InstallArgs '--preserve-user-settings', '--preserve-mcm-settings'"
+        }
         $command = @('full-install')
         if (-not $InstallArgs) {
             $InstallArgs = @('--add-folders-to-win-defender-exclusion', '--enable-long-paths')
@@ -105,42 +111,66 @@ param(
     New-Item -ItemType Directory -Force -Path $cliDir | Out-Null
     $zip = Join-Path $cliDir 'download.zip'
     try {
-        Invoke-WebRequest -Uri $file.browser_download_url -OutFile $zip -UseBasicParsing
-        if ("sha256:$((Get-FileHash $zip -Algorithm SHA256).Hash)" -ne $file.digest) {
+        # Invoke-WebRequest and Expand-Archive can take [ and ] in the folder's path for a wildcard
+        (New-Object Net.WebClient).DownloadFile($file.browser_download_url, $zip)
+        if ("sha256:$((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash)" -ne $file.digest) {
             throw "The downloaded $asset doesn't match the SHA-256 GitHub has for it, try again"
         }
-        Expand-Archive -Path $zip -DestinationPath $cliDir -Force
+        Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+        $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+        try {
+            # a folder's entry has no name
+            foreach ($entry in $archive.Entries | Where-Object { $_.Name }) {
+                $target = Join-Path $cliDir $entry.FullName
+                [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true)
+            }
+        }
+        finally {
+            $archive.Dispose()
+        }
     }
     finally {
-        Remove-Item $zip -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $zip -ErrorAction SilentlyContinue
     }
     $cli = Join-Path $cliDir 'stalker-gamma.exe'
 
     # Create the profile, except for an update, which needs one. One that's already there is only used
-    # if it's for the same folder.
-    $profiles = @(& $cli config list)
-    if ($LASTEXITCODE -ne 0) { throw "Couldn't list the profiles: $profiles" }
-    if (($profiles -replace '^-> ' -replace '^ *') -ccontains $Name) {
-        $active = $profiles | Where-Object { $_ -match '^-> ' } | ForEach-Object { $_ -replace '^-> ' }
+    # if it's for the same folder. The JSON is ASCII, so the console's code page can't change the paths.
+    $output = @(& $cli config list --json)
+    if ($LASTEXITCODE -ne 0) { throw "Couldn't list the profiles: $output" }
+    $profiles = @(($output | ConvertFrom-Json | Where-Object { $_.type -eq 'profiles' }).profiles)
+    if ($profiles | Where-Object { $_.name -ceq $Name }) {
+        $active = ($profiles | Where-Object { $_.active }).name
         & $cli config use $Name | Out-Null
-        if ((& $cli config info | ForEach-Object { $_.Trim() }) -notcontains "Anomaly: $anomaly") {
+        $info = (& $cli config info --json | ConvertFrom-Json | Where-Object { $_.type -eq 'profile' }).profile
+        if ($info.anomaly -ne $anomaly -or $info.gamma -ne $gamma) {
             if ($active) { & $cli config use $active | Out-Null }
             throw "There's already a profile named $Name for another folder. Choose another name with -Name"
         }
         Write-Host "Using the profile $Name, which is already there"
+        if ($null -ne $DownloadThreads) {
+            & $cli config set downloadthreads $DownloadThreads
+            if ($LASTEXITCODE -ne 0) { throw "Couldn't change the profile's download threads" }
+        }
     }
     elseif ($Update) {
         throw "There's no profile named $Name to update. Choose the install's with -Name"
     }
     else {
+        $threads = if ($null -ne $DownloadThreads) { $DownloadThreads } else { 2 }
         & $cli config create --name $Name --anomaly $anomaly --gamma $gamma `
-            --cache (Join-Path $Dir 'cache') --download-threads $DownloadThreads
+            --cache (Join-Path $Dir 'cache') --download-threads $threads
         if ($LASTEXITCODE -ne 0) { throw "Couldn't create the profile $Name" }
     }
 
     $arguments = $command + @($InstallArgs | Where-Object { $_ })
     & $cli @arguments
     if ($LASTEXITCODE -ne 0) {
-        throw "It failed. To continue it, run: & '$cli' $command --resume"
+        if ($arguments -notcontains '--resume') { $arguments += '--resume' }
+        $quoted = $arguments | ForEach-Object {
+            if ($_ -match '^[\w./:\\=+-]+$') { $_ } else { "'$($_ -replace "'", "''")'" }
+        }
+        throw "It failed. To continue it, run: & '$($cli -replace "'", "''")' $quoted"
     }
 }

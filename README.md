@@ -36,9 +36,23 @@ curl -fsSL https://raw.githubusercontent.com/FaithBeam/stalker-gamma-cli/master/
 irm https://raw.githubusercontent.com/FaithBeam/stalker-gamma-cli/master/scripts/install.ps1 | iex
 ```
 
-Download [the script](scripts) and run it with `--dir <path>` (`-Dir <path>` on Windows) to install somewhere else. `sh install.sh --help` and `Get-Help .\install.ps1 -Detailed` list the options.
+To install somewhere else, or to update stalker-gamma and GAMMA later, download [the script](scripts) and run it with options:
 
-To update stalker-gamma and GAMMA later, run the script with `--update` (`-Update` on Windows). It keeps your `user.ltx` and MCM settings.
+```bash
+# Linux and macOS
+sh install.sh --dir <path>
+sh install.sh --update
+```
+
+```powershell
+# Windows
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Dir <path>
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Update
+```
+
+An update also needs the `--dir` (`-Dir`) of an install that's somewhere else. It keeps your `user.ltx` and MCM settings. Running the script again without `--update` (`-Update`) resets them.
+
+`sh install.sh --help` and `Get-Help .\install.ps1 -Detailed` list the options.
 
 The guides cover creating a profile, running `full-install`, and setting up Wine/Proton or a Sikarugir bottle on Linux and macOS.
 

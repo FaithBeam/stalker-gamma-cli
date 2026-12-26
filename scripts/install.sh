@@ -17,6 +17,7 @@ Options:
                            folder in it. [Default: ~/gamma]
   --name <name>            The name of the profile to create [Default: gamma]
   --download-threads <n>   How many addons to download and extract at the same time [Default: 4]
+                           For a profile that's already there, this changes its setting.
   --update                 Update stalker-gamma and GAMMA, keeping user.ltx and the MCM settings
   --version <version>      The stalker-gamma release to download, e.g. 1.52.0 [Default: the latest]
   -y, --yes                Don't ask before installing
@@ -34,6 +35,18 @@ fail() {
 # --option needs a value
 need_value() {
     [ "$1" -ge 2 ] || fail "$2 needs a value"
+}
+
+# Prints the arguments so they can be pasted into a shell
+quote() {
+    for arg in "$@"; do
+        case $arg in
+            '' | *[!A-Za-z0-9_./:=@%+,-]*)
+                printf " '%s'" "$(printf '%s\n' "$arg" | sed "s/'/'\\\\''/g")"
+                ;;
+            *) printf ' %s' "$arg" ;;
+        esac
+    done
 }
 
 sha256() {
@@ -118,24 +131,29 @@ create_profile() {
             fail "There's no profile named $name to update. Choose the install's with --name"
         fi
         "$cli" config create --name "$name" --anomaly "$dir/anomaly" --gamma "$dir/gamma" \
-            --cache "$dir/cache" --download-threads "$threads"
+            --cache "$dir/cache" --download-threads "${threads:-4}"
         return
     fi
 
     active=$(printf '%s\n' "$profiles" | sed -n 's/^-> //p')
     "$cli" config use "$name" >/dev/null
-    if ! "$cli" config info | sed 's/^ *//' | grep -Fxq -- "Anomaly: $dir/anomaly"; then
+    info=$("$cli" config info | sed 's/^ *//')
+    if ! printf '%s\n' "$info" | grep -Fxq -- "Anomaly: $dir/anomaly" ||
+        ! printf '%s\n' "$info" | grep -Fxq -- "Gamma: $dir/gamma"; then
         [ -z "$active" ] || "$cli" config use "$active" >/dev/null
         fail "There's already a profile named $name for another folder. Choose another name with --name"
     fi
     echo "Using the profile $name, which is already there"
+    if [ -n "$threads" ]; then
+        "$cli" config set downloadthreads "$threads" || fail "Couldn't change the profile's download threads"
+    fi
 }
 
 # Everything is in a function so nothing runs if the download of this script is cut off
 main() {
     dir=$HOME/gamma
     name=gamma
-    threads=4
+    threads=
     version=
     yes=false
     update=false
@@ -172,11 +190,16 @@ main() {
         free=$(($(df -Pk "$existing" | awk 'NR == 2 { print $4 }') / 1000000))
         echo "This installs Anomaly and GAMMA into $dir"
         echo "It needs about 150 GB, $free GB is free."
+        if [ -d "$dir/anomaly" ] && [ -d "$dir/gamma" ]; then
+            echo "Warning: GAMMA is already in this folder. Installing it again resets user.ltx and the MCM settings."
+            echo "To keep them, use --update, or put --preserve-user-settings --preserve-mcm-settings after --"
+        fi
         set -- full-install "$@"
     fi
     if ! $yes; then
         # stdin is the script itself with curl | sh
-        { : </dev/tty; } 2>/dev/null || fail "Can't ask whether to continue without a terminal, pass --yes"
+        # in a subshell, since dash exits when a redirection of : fails
+        (: </dev/tty) 2>/dev/null || fail "Can't ask whether to continue without a terminal, pass --yes"
         printf 'Continue? [y/N] '
         read -r answer </dev/tty
         case $answer in
@@ -192,13 +215,12 @@ main() {
     create_profile
 
     if ! "$cli" "$@"; then
-        if $update; then
-            resume="update apply --preserve-user-settings --preserve-mcm-settings --resume"
-        else
-            resume="full-install --resume"
-        fi
+        resume=--resume
+        for arg in "$@"; do
+            if [ "$arg" = --resume ]; then resume=; fi
+        done
         echo "It failed. To continue it, run:" >&2
-        echo "  ${APPIMAGE_EXTRACT_AND_RUN:+APPIMAGE_EXTRACT_AND_RUN=1 }\"$cli\" $resume" >&2
+        echo "  ${APPIMAGE_EXTRACT_AND_RUN:+APPIMAGE_EXTRACT_AND_RUN=1 }\"$cli\"$(quote "$@" ${resume:+"$resume"})" >&2
         exit 1
     fi
 }
