@@ -40,7 +40,7 @@ jobs:
 
       - name: Install
         run: |
-          # piped, as in the README
+          # piped, as in the wiki
           sh -s -- --yes -- --help < scripts/install.sh | tee output.txt
           grep -q "^Usage: full-install" output.txt
 
@@ -152,7 +152,7 @@ jobs:
           ./scripts/install.ps1 -Yes -DownloadThreads 1 -InstallArgs '--help'
           if ((& $cli config info) -notcontains 'DownloadThreads: 1') { throw 'They were not changed' }
 
-      - name: Run it with the README's commands
+      - name: Run it with the wiki's commands
         run: |
           powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Yes -InstallArgs --help
           if ($LASTEXITCODE -ne 0) { throw 'It failed with -File' }
