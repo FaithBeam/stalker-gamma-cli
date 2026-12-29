@@ -95,6 +95,7 @@ jobs:
             exit 1
           fi
           grep "already a profile named gamma" error.txt
+          grep -F -- "| sh -s -- --name gamma-2 --dir '$RUNNER_TEMP/other folder'" error.txt
 
           # only its GAMMA is in another folder
           export APPIMAGE_EXTRACT_AND_RUN=1
@@ -196,7 +197,10 @@ jobs:
           & $cli config set gamma "$HOME\gamma\gamma"
 
       - name: Install into a folder with a space
-        run: ./scripts/install.ps1 -Yes -Name other -Dir "$env:RUNNER_TEMP\other folder" -InstallArgs '--help'
+        # as a script block, which is how options are passed without downloading the script first
+        run: |
+          & ([scriptblock]::Create((Get-Content -Raw scripts/install.ps1))) -Yes -Name other `
+            -Dir "$env:RUNNER_TEMP\other folder" -InstallArgs '--help'
 
       - name: Install into a folder with brackets and other scripts' letters
         run: |

@@ -152,7 +152,20 @@ param(
         $info = (& $cli config info --json | ConvertFrom-Json | Where-Object { $_.type -eq 'profile' }).profile
         if ($info.anomaly -ne $anomaly -or $info.gamma -ne $gamma) {
             if ($active) { & $cli config use $active | Out-Null }
-            throw "There's already a profile named $Name for another folder. Choose another name with -Name"
+            Write-Host "`nThe profile $Name is for another folder:" -ForegroundColor Yellow
+            Write-Host "  Anomaly: $($info.anomaly)`n  Gamma: $($info.gamma)`n"
+            if ($Update) {
+                Write-Host "Choose that install's folder with -Dir, or the name of the profile for $Dir with -Name`n"
+            }
+            else {
+                # a command that also works for those who ran the script with irm | iex, which can't pass options
+                $url = "https://raw.githubusercontent.com/$repo/master/scripts/install.ps1"
+                $options = "-Name '$("$Name-2" -replace "'", "''")' -Dir '$($Dir -replace "'", "''")'"
+                Write-Host "That install wasn't changed. To install into $Dir as well, use another profile name:`n"
+                Write-Host "  & ([scriptblock]::Create((irm $url))) $options`n" -ForegroundColor Cyan
+                Write-Host "Add any other options you used.`n"
+            }
+            throw "There's already a profile named $Name for another folder. See above for what to do"
         }
         Write-Host "Using the profile $Name, which is already there"
         if ($null -ne $DownloadThreads) {

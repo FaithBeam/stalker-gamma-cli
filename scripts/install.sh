@@ -168,7 +168,21 @@ create_profile() {
     if ! printf '%s\n' "$info" | grep -Fxq -- "Anomaly: $dir/anomaly" ||
         ! printf '%s\n' "$info" | grep -Fxq -- "Gamma: $dir/gamma"; then
         [ -z "$active" ] || "$cli" config use "$active" >/dev/null
-        fail "There's already a profile named $name for another folder. Choose another name with --name"
+        echo "Error: There's already a profile named $name for another folder:" >&2
+        printf '%s\n' "$info" | grep -E '^(Anomaly|Gamma): ' | sed 's/^/  /' >&2
+        if $update; then
+            fail "Choose that install's folder with --dir, or the name of the profile for $dir with --name"
+        fi
+        # a command that also works for those who ran the script with curl | sh
+        cat >&2 <<EOF
+
+That install wasn't changed. To install into $dir as well, use another profile name:
+
+  curl -fsSL https://raw.githubusercontent.com/$REPO/master/scripts/install.sh | sh -s --$(quote --name "$name-2" --dir "$dir")
+
+Add any other options you used.
+EOF
+        exit 1
     fi
     echo "Using the profile $name, which is already there"
     if [ -n "$threads" ]; then
