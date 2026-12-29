@@ -115,6 +115,7 @@ jobs:
             exit 1
           fi
           grep -F -- "full-install --not-an-option 'it'\\''s' --resume" error.txt
+          grep "The install failed" error.txt
 
   windows:
     name: ${{ matrix.runner }} (${{ matrix.shell }})
@@ -210,9 +211,11 @@ jobs:
       - name: Fail when full-install fails
         run: |
           $message = ''
-          try { ./scripts/install.ps1 -Yes -InstallArgs '--not-an-option', "it's" }
+          # with what Write-Host writes
+          $output = try { ./scripts/install.ps1 -Yes -InstallArgs '--not-an-option', "it's" 6>&1 }
           catch { $message = "$_" }
-          $message
-          if ($message -notmatch "full-install --not-an-option 'it''s' --resume") { throw 'It did not fail' }
+          $output
+          if ($message -notmatch 'The install failed') { throw 'It did not fail' }
+          if ("$output" -notmatch "full-install --not-an-option 'it''s' --resume") { throw 'The command to continue is wrong' }
           # the exit code of stalker-gamma, which was meant to fail
           exit 0

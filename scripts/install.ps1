@@ -110,6 +110,7 @@ param(
     $cliDir = Join-Path $Dir 'stalker-gamma-cli'
     New-Item -ItemType Directory -Force -Path $cliDir | Out-Null
     $zip = Join-Path $cliDir 'download.zip'
+    $downloaded = $false
     try {
         # Invoke-WebRequest and Expand-Archive can take [ and ] in the folder's path for a wildcard
         (New-Object Net.WebClient).DownloadFile($file.browser_download_url, $zip)
@@ -129,8 +130,13 @@ param(
         finally {
             $archive.Dispose()
         }
+        $downloaded = $true
     }
     finally {
+        # also runs after Ctrl+C
+        if (-not $downloaded) {
+            Write-Host "The download didn't finish. To try again, run the script again." -ForegroundColor Yellow
+        }
         Remove-Item -LiteralPath $zip -ErrorAction SilentlyContinue
     }
     $cli = Join-Path $cliDir 'stalker-gamma.exe'
@@ -165,12 +171,30 @@ param(
     }
 
     $arguments = $command + @($InstallArgs | Where-Object { $_ })
-    & $cli @arguments
-    if ($LASTEXITCODE -ne 0) {
-        if ($arguments -notcontains '--resume') { $arguments += '--resume' }
-        $quoted = $arguments | ForEach-Object {
-            if ($_ -match '^[\w./:\\=+-]+$') { $_ } else { "'$($_ -replace "'", "''")'" }
-        }
-        throw "It failed. To continue it, run: & '$($cli -replace "'", "''")' $quoted"
+    $what = if ($Update) { 'update' } else { 'install' }
+    $exited = $false
+    try {
+        & $cli @arguments
+        $exited = $true
     }
+    finally {
+        # After Ctrl+C, only this still runs
+        if (-not $exited -or $LASTEXITCODE -ne 0) {
+            if ($arguments -notcontains '--resume') { $arguments += '--resume' }
+            $quoted = $arguments | ForEach-Object {
+                if ($_ -match '^[\w./:\\=+-]+$') { $_ } else { "'$($_ -replace "'", "''")'" }
+            }
+            $reason = if ($exited) { "The $what failed, so GAMMA isn't ready to play. The error is above." }
+            else { "The $what was cancelled, so GAMMA isn't ready to play." }
+            $line = '=' * 70
+            Write-Host "`n$line`n$reason`n" -ForegroundColor Yellow
+            Write-Host "To continue where it stopped, run this command:`n"
+            Write-Host "  & '$($cli -replace "'", "''")' $quoted`n" -ForegroundColor Cyan
+            Write-Host 'Running the install script again starts from the beginning instead.'
+            Write-Host "If it keeps failing, see https://github.com/$repo/wiki/Troubleshooting"
+            Write-Host "$line`n" -ForegroundColor Yellow
+        }
+    }
+    # The exit code of -File, and for scripts that run this one
+    if ($LASTEXITCODE -ne 0) { throw "The $what failed. See above for how to continue it" }
 }

@@ -49,6 +49,33 @@ quote() {
     done
 }
 
+# Says what to do after the install or update failed or was cancelled, with the CLI's arguments
+explain_resume() {
+    resume=--resume
+    for arg in "$@"; do
+        if [ "$arg" = --resume ]; then resume=; fi
+    done
+    if $update; then what=update; else what=install; fi
+    if $cancelled; then
+        reason="The $what was cancelled, so GAMMA isn't ready to play."
+    else
+        reason="The $what failed, so GAMMA isn't ready to play. The error is above."
+    fi
+    cat >&2 <<EOF
+
+======================================================================
+$reason
+
+To continue where it stopped, run this command:
+
+  ${APPIMAGE_EXTRACT_AND_RUN:+APPIMAGE_EXTRACT_AND_RUN=1 }"$cli"$(quote "$@" ${resume:+"$resume"})
+
+Running the install script again starts from the beginning instead.
+If it keeps failing, see https://github.com/$REPO/wiki/Troubleshooting
+======================================================================
+EOF
+}
+
 sha256() {
     if command -v sha256sum >/dev/null 2>&1; then
         sha256sum "$1" | cut -d ' ' -f 1
@@ -88,7 +115,7 @@ download_cli() {
     fi
     # GitHub allows few requests without a token from an address many share, e.g. in CI
     release=$(curl -fsSL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} "$api") ||
-        fail "Couldn't get stalker-gamma's release from GitHub: $api"
+        fail "Couldn't get stalker-gamma's release from GitHub: $api. Check your connection and run the script again"
     tag=$(printf '%s\n' "$release" | sed -n 's/^  "tag_name": "\(.*\)",*$/\1/p')
     # the digest that comes after the file's name
     expected=$(printf '%s\n' "$release" | awk -v name="\"name\": \"$asset\"" '
@@ -105,7 +132,7 @@ download_cli() {
     url=https://github.com/$REPO/releases/download/$tag/$(printf %s "$asset" | sed 's/+/%2B/g')
     # some versions of curl succeed on an error that --retry doesn't retry, without writing the file
     if ! curl -fL --retry 3 --progress-bar -o "$download" "$url" || [ ! -s "$download" ]; then
-        fail "Couldn't download $url"
+        fail "Couldn't download $url. Check your connection and run the script again"
     fi
     [ "$(sha256 "$download")" = "$expected" ] ||
         fail "The downloaded $asset doesn't match the SHA-256 GitHub has for it, try again"
@@ -208,19 +235,21 @@ main() {
         esac
     fi
 
+    trap 'echo; echo "Cancelled before the install or update started. To try again, run the script again." >&2; exit 130' INT
     mkdir -p "$dir"
     dir=$(cd "$dir" && pwd)
     cli_dir=$dir/stalker-gamma-cli
     download_cli
     create_profile
 
-    if ! "$cli" "$@"; then
-        resume=--resume
-        for arg in "$@"; do
-            if [ "$arg" = --resume ]; then resume=; fi
-        done
-        echo "It failed. To continue it, run:" >&2
-        echo "  ${APPIMAGE_EXTRACT_AND_RUN:+APPIMAGE_EXTRACT_AND_RUN=1 }\"$cli\"$(quote "$@" ${resume:+"$resume"})" >&2
+    # Ctrl+C also reaches the CLI, which saves its progress. The trap runs once it has exited.
+    cancelled=false
+    trap 'cancelled=true' INT
+    status=0
+    "$cli" "$@" || status=$?
+    if $cancelled || [ "$status" -ne 0 ]; then
+        explain_resume "$@"
+        if $cancelled; then exit 130; fi
         exit 1
     fi
 }
