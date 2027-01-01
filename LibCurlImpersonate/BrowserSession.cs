@@ -131,11 +131,19 @@ public sealed partial class BrowserSession
 
     /// <summary>
     /// The target with the nearest version, the newer one when it's between two, and of those the
-    /// one for the browser's platform
+    /// one for the browser's platform. A browser newer than its platform's targets gets the newest
+    /// of those, since a newer target would say it's on another platform.
     /// </summary>
     private static Target Nearest(Target[] targets, int version, string userAgent)
     {
         var platform = Platform(userAgent);
+        if (
+            targets.Where(t => t.Platform == platform).MaxBy(t => t.Version) is { } newest
+            && version > newest.Version
+        )
+        {
+            return newest;
+        }
         return targets
             .OrderBy(t => Math.Abs(t.Version - version))
             .ThenByDescending(t => t.Version)
@@ -190,9 +198,10 @@ public sealed partial class BrowserSession
     private sealed record Target(string Name, int Version, string? Platform);
 
     // curl-impersonate's targets for recent versions. Its plain chrome targets are on macOS up to
-    // 150, then on Windows with a _macos variant.
+    // 150, then on Windows with a _macos variant. chrome154 is only on macOS.
     private static readonly Target[] ChromeTargets =
     [
+        new("chrome154", 154, MacOs),
         new("chrome152", 152, Windows),
         new("chrome152_macos", 152, MacOs),
         new("chrome151", 151, Windows),
@@ -207,6 +216,7 @@ public sealed partial class BrowserSession
     // and the User-Agent is replaced with the browser's, so its targets fit any platform.
     private static readonly Target[] FirefoxTargets =
     [
+        new("firefox160", 160, null),
         new("firefox155", 155, null),
         new("firefox154", 154, null),
         new("firefox153", 153, null),

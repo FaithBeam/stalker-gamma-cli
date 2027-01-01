@@ -6,7 +6,7 @@ ROOT = $(realpath ../../)
 
 BUILD_DIR = $(CUR_DIR)/build
 
-CURL_IMPERSONATE_VERSION = v2.3.3
+CURL_IMPERSONATE_VERSION = v2.5.0
 ifeq ($(ARCH),x64)
     CURL_ARCH := x86_64
 else ifeq ($(ARCH),arm64)
@@ -22,7 +22,8 @@ CURL_IMPERSONATE_DL_URL = https://github.com/lexiforest/curl-impersonate/release
 # (all formats) from source with gcc/g++.
 # x64 uses the plain C/C++ build: the assembler-optimized one needs asmc or uasm.
 # arm64 uses the GNU assembler that comes with gcc.
-7Z_VERSION = 2603
+7Z_VERSION = 26.06
+7Z_SRC_NAME = 7z$(subst .,,$(7Z_VERSION))-src.tar.xz
 ifeq ($(ARCH),x64)
     7Z_MAK := cmpl_gcc.mak
     7Z_OUT := b/g
@@ -34,8 +35,8 @@ else
     7Z_OUT := unknown
 endif
 7Z_BUILD_DIR = $(BUILD_DIR)/7zip
-7Z_ARCHIVE = $(7Z_BUILD_DIR)/7z$(7Z_VERSION)-src.tar.xz
-7Z_DL_URL = https://www.7-zip.org/a/7z$(7Z_VERSION)-src.tar.xz
+7Z_ARCHIVE = $(7Z_BUILD_DIR)/$(7Z_SRC_NAME)
+7Z_DL_URL = https://github.com/ip7z/7zip/releases/download/$(7Z_VERSION)/$(7Z_SRC_NAME)
 7Z_FORMAT_DIR = $(7Z_BUILD_DIR)/CPP/7zip/Bundles/Format7zF
 7Z_LIB = $(7Z_FORMAT_DIR)/$(7Z_OUT)/7z.so
 
