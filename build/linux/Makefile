@@ -97,6 +97,8 @@ build:
 
 	# libgit2, with the options LibGit2Sharp.NativeBinaries builds it with. Its file name has the
 	# commit, so the published one not being there means it isn't the one LibGit2Sharp loads
+	# REGEX_BACKEND and USE_HTTP_PARSER keep it from using this computer's libraries, which the
+	# user's may not have
 	mkdir $(LIBGIT2_BUILD_DIR)
 	set -e; \
 	commit=$$(dotnet msbuild $(LIBGIT2_PROJECT) -getProperty:libgit2_hash); \
@@ -108,7 +110,8 @@ build:
 	patch -d $(LIBGIT2_BUILD_DIR) -p1 < $(LIBGIT2_PATCH); \
 	cmake -S $(LIBGIT2_BUILD_DIR) -B $(LIBGIT2_BUILD_DIR)/build -DCMAKE_BUILD_TYPE=Release \
 		-DBUILD_TESTS=OFF -DBUILD_CLI=OFF -DUSE_SSH=exec -DUSE_HTTPS=OpenSSL-Dynamic \
-		-DUSE_BUNDLED_ZLIB=ON -DLIBGIT2_FILENAME="$$name"; \
+		-DUSE_BUNDLED_ZLIB=ON -DREGEX_BACKEND=builtin -DUSE_HTTP_PARSER=builtin \
+		-DLIBGIT2_FILENAME="$$name"; \
 	cmake --build $(LIBGIT2_BUILD_DIR)/build -j$(shell nproc); \
 	cp -L "$(LIBGIT2_BUILD_DIR)/build/lib$$name.so" "$(STALKER_GAMMA_BUILD_DIR)/lib$$name.so"
 
