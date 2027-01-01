@@ -1,0 +1,31 @@
+libgit2 only looks for OpenSSL up to version 3. Look for 4 too, last, so that older ones are still
+preferred. Delete this, and the libgit2 build in the Makefile, once LibGit2Sharp's libgit2 does.
+
+diff --git a/src/libgit2/streams/openssl_dynamic.c b/src/libgit2/streams/openssl_dynamic.c
+index 222c109..29380b3 100644
+--- a/src/libgit2/streams/openssl_dynamic.c
++++ b/src/libgit2/streams/openssl_dynamic.c
+@@ -126,7 +126,8 @@ int git_openssl_stream_dynamic_init(void)
+ 	    (openssl_handle = dlopen("libssl.so.1.0.0", RTLD_NOW)) == NULL &&
+ 	    (openssl_handle = dlopen("libssl.1.0.0.dylib", RTLD_NOW)) == NULL &&
+ 	    (openssl_handle = dlopen("libssl.so.10", RTLD_NOW)) == NULL &&
+-	    (openssl_handle = dlopen("libssl.so.3", RTLD_NOW)) == NULL) {
++	    (openssl_handle = dlopen("libssl.so.3", RTLD_NOW)) == NULL &&
++	    (openssl_handle = dlopen("libssl.so.4", RTLD_NOW)) == NULL) {
+ 		git_error_set(GIT_ERROR_SSL, "could not load ssl libraries");
+ 		return -1;
+ 	}
+diff --git a/src/util/hash/openssl.c b/src/util/hash/openssl.c
+index eaf91e7..8ef52ae 100644
+--- a/src/util/hash/openssl.c
++++ b/src/util/hash/openssl.c
+@@ -31,7 +31,8 @@ static int git_hash_openssl_global_init(void)
+ 		    (openssl_handle = dlopen("libssl.so.1.0.0", RTLD_NOW)) == NULL &&
+ 		    (openssl_handle = dlopen("libssl.1.0.0.dylib", RTLD_NOW)) == NULL &&
+ 		    (openssl_handle = dlopen("libssl.so.10", RTLD_NOW)) == NULL &&
+-		    (openssl_handle = dlopen("libssl.so.3", RTLD_NOW)) == NULL) {
++		    (openssl_handle = dlopen("libssl.so.3", RTLD_NOW)) == NULL &&
++		    (openssl_handle = dlopen("libssl.so.4", RTLD_NOW)) == NULL) {
+ 			git_error_set(GIT_ERROR_SSL, "could not load ssl libraries");
+ 			return -1;
+ 		}
