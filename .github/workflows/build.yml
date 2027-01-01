@@ -159,6 +159,10 @@ jobs:
           STALKER_GAMMA_REQUIRE_7Z: "1"
         run: dotnet test Stalker.Gamma.IntegrationTests/Stalker.Gamma.IntegrationTests.csproj
 
+      - name: Test with only OpenSSL 4
+        if: matrix.platform == 'linux'
+        run: build/linux/test-openssl-4.sh build/linux/build/stalker-gamma-cli
+
       - name: Hash
         id: hash
         run: |

@@ -40,6 +40,14 @@ endif
 7Z_FORMAT_DIR = $(7Z_BUILD_DIR)/CPP/7zip/Bundles/Format7zF
 7Z_LIB = $(7Z_FORMAT_DIR)/$(7Z_OUT)/7z.so
 
+# The libgit2 that comes with LibGit2Sharp can't use OpenSSL 4, the only one that e.g. Ubuntu 26.10
+# and Fedora 45 install, so build the same commit with a patch and replace it.
+LIBGIT2_BUILD_DIR = $(BUILD_DIR)/libgit2
+LIBGIT2_ARCHIVE = $(LIBGIT2_BUILD_DIR)/libgit2.tar.gz
+LIBGIT2_PATCH = $(CUR_DIR)/libgit2-openssl-4.patch
+# the project that references LibGit2Sharp, whose package has the commit in an MSBuild property
+LIBGIT2_PROJECT = $(ROOT)/Stalker.Gamma/Stalker.Gamma.csproj
+
 STALKER_GAMMA_BUILD_DIR = $(BUILD_DIR)/stalker-gamma-cli
 STALKER_RESOURCES_DIR = $(STALKER_GAMMA_BUILD_DIR)/resources
 STALKER_GAMMA_CLI_PROJECT = $(ROOT)/stalker-gamma-cli/stalker-gamma-cli.csproj
@@ -86,6 +94,26 @@ build:
 	# cleanup stalker-gamma-cli debug files
 	rm $(STALKER_GAMMA_BUILD_DIR)/*.pdb
 	rm $(STALKER_GAMMA_BUILD_DIR)/*.dbg
+
+	# libgit2, with the options LibGit2Sharp.NativeBinaries builds it with. Its file name has the
+	# commit, so the published one not being there means it isn't the one LibGit2Sharp loads
+	# REGEX_BACKEND and USE_HTTP_PARSER keep it from using this computer's libraries, which the
+	# user's may not have
+	mkdir $(LIBGIT2_BUILD_DIR)
+	set -e; \
+	commit=$$(dotnet msbuild $(LIBGIT2_PROJECT) -getProperty:libgit2_hash); \
+	name=git2-$$(echo "$$commit" | cut -c1-7); \
+	test -f "$(STALKER_GAMMA_BUILD_DIR)/lib$$name.so" \
+		|| { echo "LibGit2Sharp's lib$$name.so wasn't published"; exit 1; }; \
+	curl -fLo $(LIBGIT2_ARCHIVE) "https://github.com/libgit2/libgit2/archive/$$commit.tar.gz"; \
+	tar -xzf $(LIBGIT2_ARCHIVE) -C $(LIBGIT2_BUILD_DIR) --strip-components=1; \
+	patch -d $(LIBGIT2_BUILD_DIR) -p1 < $(LIBGIT2_PATCH); \
+	cmake -S $(LIBGIT2_BUILD_DIR) -B $(LIBGIT2_BUILD_DIR)/build -DCMAKE_BUILD_TYPE=Release \
+		-DBUILD_TESTS=OFF -DBUILD_CLI=OFF -DUSE_SSH=exec -DUSE_HTTPS=OpenSSL-Dynamic \
+		-DUSE_BUNDLED_ZLIB=ON -DREGEX_BACKEND=builtin -DUSE_HTTP_PARSER=builtin \
+		-DLIBGIT2_FILENAME="$$name"; \
+	cmake --build $(LIBGIT2_BUILD_DIR)/build -j$(shell nproc); \
+	cp -L "$(LIBGIT2_BUILD_DIR)/build/lib$$name.so" "$(STALKER_GAMMA_BUILD_DIR)/lib$$name.so"
 
 	# copy dependency artifacts to stalker-gamma-cli
 	mkdir $(STALKER_RESOURCES_DIR)
