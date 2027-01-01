@@ -145,14 +145,11 @@ public class AnomalyInstallCmd(
             CheckCommand,
             json,
             () =>
-            {
-                ValidateDependencies.ValidateOpenSsl();
-                return CheckAnomalyAsync(
+                CheckAnomalyAsync(
                     ValidateActiveProfile.Validate(cliSettings.ActiveProfile),
                     json,
                     cancellationToken
-                );
-            }
+                )
         );
 
     /// <returns>An error, or null if every file is OK</returns>

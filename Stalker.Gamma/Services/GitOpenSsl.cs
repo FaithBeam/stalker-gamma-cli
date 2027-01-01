@@ -5,8 +5,7 @@ namespace Stalker.Gamma.Services;
 /// <summary>
 /// libgit2 loads the system's OpenSSL on Linux, but only knows the versions up to 3. Without one
 /// of those it crashes the process with a segmentation fault as soon as it opens or creates a
-/// repo, so this is checked before it's used. .NET has the same limit, and aborts the process when it
-/// first hashes a file.
+/// repo, so this is checked before it's used.
 /// </summary>
 public static class GitOpenSsl
 {
@@ -20,7 +19,7 @@ public static class GitOpenSsl
     ];
 
     public const string MissingMessage = """
-        OpenSSL 3 (libssl.so.3) wasn't found, which downloading the GAMMA repos and checking files need. A newer OpenSSL can't be used instead.
+        OpenSSL 3 (libssl.so.3) wasn't found, which reading and downloading the GAMMA repos needs. A newer OpenSSL can't be used instead.
         Install it next to the one you have, then retry:
           Ubuntu and Debian: sudo apt install libssl3t64
           Others:            your distribution's OpenSSL 3 compatibility package
