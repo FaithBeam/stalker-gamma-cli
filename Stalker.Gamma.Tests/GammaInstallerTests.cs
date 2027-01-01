@@ -11,6 +11,10 @@ public class GammaInstallerTests
     public async Task Batch_reports_the_failure_that_cancelled_the_rest()
     {
         var otherWorkCancelled = false;
+        // work that hasn't started when the batch is cancelled never runs, so fail after it has
+        var otherWorkStarted = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
 
         var e = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             GammaInstaller.RunBatchAsync(
@@ -18,6 +22,7 @@ public class GammaInstallerTests
                 [
                     async ct =>
                     {
+                        otherWorkStarted.SetResult();
                         try
                         {
                             await Task.Delay(Timeout.Infinite, ct);
@@ -30,7 +35,7 @@ public class GammaInstallerTests
                     },
                     async _ =>
                     {
-                        await Task.Yield();
+                        await otherWorkStarted.Task;
                         throw new InvalidOperationException("special repo failed");
                     },
                 ]
