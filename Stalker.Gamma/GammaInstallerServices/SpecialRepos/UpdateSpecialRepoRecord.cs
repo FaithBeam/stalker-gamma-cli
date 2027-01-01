@@ -66,7 +66,7 @@ public class UpdateSpecialRepoRecord(ISpecialRepo specialRepo, IReadOnlySet<stri
     public async Task DownloadAsync(CancellationToken cancellationToken)
     {
         // installs from before the applied commit was tracked: the commit before fetching is the one that was last applied
-        if (!File.Exists(AppliedCommitPath) && Directory.Exists(DownloadPath))
+        if (!File.Exists(AppliedCommitPath) && GitService.IsValidRepo(DownloadPath))
         {
             await File.WriteAllTextAsync(
                 AppliedCommitPath,

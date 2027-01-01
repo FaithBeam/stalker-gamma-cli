@@ -1,17 +1,27 @@
 using LibSevenZip;
 using stalker_gamma_cli.Services;
+using Stalker.Gamma.Services;
 
 namespace stalker_gamma_cli.Utilities;
 
 /// <summary>
-/// Checks the native 7-Zip library loads. libcurl-impersonate is only loaded when a ModDB request
-/// goes through curl, so a missing one fails that request with the reason instead.
+/// Checks the native 7-Zip library and the OpenSSL libgit2 needs load. libcurl-impersonate is
+/// only loaded when a ModDB request goes through curl, so a missing one fails that request with the
+/// reason instead.
 /// </summary>
 public class UtilitiesReady
 {
-    public bool IsReady => SevenZipError is null;
+    public bool IsReady => SevenZipError is null && GitOpenSsl.IsAvailable;
 
-    public string NotReadyReason => SevenZipError is { } error ? $"7z: {error}" : "";
+    public string NotReadyReason =>
+        string.Join(
+            Environment.NewLine,
+            new[]
+            {
+                SevenZipError is { } error ? $"7z: {error}" : null,
+                GitOpenSsl.IsAvailable ? null : GitOpenSsl.MissingMessage,
+            }.Where(x => x is not null)
+        );
 
     private static string? SevenZipError
     {
