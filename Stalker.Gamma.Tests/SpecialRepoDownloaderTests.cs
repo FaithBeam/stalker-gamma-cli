@@ -78,6 +78,52 @@ public class SpecialRepoDownloaderTests : IDisposable
         Assert.Equal(third, GitService.GetCommitSha(RepoPath, "main"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Folder_that_is_not_a_repo_is_replaced(bool useMirror)
+    {
+        // what a clone that crashed while creating the repo leaves behind
+        Directory.CreateDirectory(Path.Join(RepoPath, "objects"));
+        Directory.CreateDirectory(Path.Join(RepoPath, "refs"));
+        var downloader = CreateDownloader(_ => Ok(_tar), useMirror);
+
+        await downloader.DownloadAsync(
+            Name,
+            RepoPath,
+            useMirror ? GammaUrl : _upstream,
+            (_, _) => { }
+        );
+
+        Assert.Equal(_latestCommit, GitService.GetCommitSha(RepoPath, "main"));
+        Assert.False(Directory.Exists($"{RepoPath}.cloning"));
+    }
+
+    [Fact]
+    public async Task Missing_repo_is_cloned_past_a_killed_clone()
+    {
+        _dir.WriteFile(Path.Join("downloads", $"{Name}.git.cloning", "config"), "partial");
+        var downloader = CreateDownloader(_ => throw new InvalidOperationException("downloaded"));
+
+        await downloader.DownloadAsync(Name, RepoPath, _upstream, (_, _) => { });
+
+        Assert.Equal(_latestCommit, GitService.GetCommitSha(RepoPath, "main"));
+        Assert.False(Directory.Exists($"{RepoPath}.cloning"));
+    }
+
+    [Fact]
+    public async Task Failed_clone_leaves_nothing_behind()
+    {
+        var downloader = CreateDownloader(_ => throw new InvalidOperationException("downloaded"));
+
+        await Assert.ThrowsAsync<GitUtilityException>(() =>
+            downloader.DownloadAsync(Name, RepoPath, _dir.Join("missing.git"), (_, _) => { })
+        );
+
+        Assert.False(Directory.Exists(RepoPath));
+        Assert.False(Directory.Exists($"{RepoPath}.cloning"));
+    }
+
     [Fact]
     public async Task Downloaded_tar_is_extracted_without_downloading_it_again()
     {
@@ -182,7 +228,8 @@ public class SpecialRepoDownloaderTests : IDisposable
     }
 
     private SpecialRepoDownloader CreateDownloader(
-        Func<HttpRequestMessage, HttpResponseMessage> respond
+        Func<HttpRequestMessage, HttpResponseMessage> respond,
+        bool useMirror = true
     ) =>
         new(
             new FakeHttpClientFactory(request =>
@@ -192,7 +239,7 @@ public class SpecialRepoDownloaderTests : IDisposable
             }),
             new GitService(),
             new GammaProgress(),
-            new StalkerGammaSettings { UseGitRepoMirror = true }
+            new StalkerGammaSettings { UseGitRepoMirror = useMirror }
         );
 
     private static HttpResponseMessage Ok(byte[] content)

@@ -20,10 +20,11 @@ public class SpecialRepoDownloader(
     private readonly HttpClient _hc = hcf.CreateClient("dlAddon");
 
     /// <summary>
-    /// Fetches the repo at <paramref name="repoPath"/>. When it doesn't exist yet, it's cloned from
-    /// <paramref name="url"/>. With <see cref="StalkerGammaSettings.UseGitRepoMirror"/>, the repo's
-    /// tar is downloaded and extracted there instead, unless the url isn't the GAMMA repo the tar
-    /// was made from, or the tar can't be downloaded.
+    /// Fetches the repo at <paramref name="repoPath"/>. When it doesn't exist yet, or the folder
+    /// isn't a git repo, it's cloned from <paramref name="url"/>. With
+    /// <see cref="StalkerGammaSettings.UseGitRepoMirror"/>, the repo's tar is downloaded and
+    /// extracted there instead, unless the url isn't the GAMMA repo the tar was made from, or the
+    /// tar can't be downloaded.
     /// </summary>
     /// <param name="name">The repo's name, e.g. Stalker_GAMMA</param>
     /// <param name="repoPath">The bare repo's folder, e.g. downloads/Stalker_GAMMA.git</param>
@@ -36,8 +37,19 @@ public class SpecialRepoDownloader(
         CancellationToken cancellationToken = default
     )
     {
-        if (!Directory.Exists(repoPath))
+        if (!GitService.IsValidRepo(repoPath))
         {
+            if (Directory.Exists(repoPath))
+            {
+                gammaProgress.OnWarning(
+                    new GammaProgress.GammaInstallWarningEventArgs
+                    {
+                        Message =
+                            $"{name}: {repoPath} isn't a valid git repo, so it's downloaded again",
+                    }
+                );
+            }
+
             if (
                 GetArchiveUrl(
                     name,
@@ -182,7 +194,7 @@ public class SpecialRepoDownloader(
                     $"{tarPath} doesn't contain the {Path.GetFileName(repoPath)} folder"
                 );
             }
-            Directory.Move(extractedRepo, repoPath);
+            ReplaceRepo(extractedRepo, repoPath);
             onProgress(GammaProgressType.Extract, 1);
         }
         finally
@@ -191,19 +203,45 @@ public class SpecialRepoDownloader(
         }
     }
 
+    /// <summary>
+    /// Clones beside <paramref name="repoPath"/> and only moves the repo into place once complete,
+    /// so a clone that's killed never leaves a folder that looks like the repo
+    /// </summary>
     private void Clone(
         string repoPath,
         string url,
         Action<GammaProgressType, double> onProgress,
         CancellationToken cancellationToken
-    ) =>
-        gitService.CloneGitRepo(
-            repoPath,
-            url,
-            onProgress: pct => onProgress(GammaProgressType.Download, pct),
-            bare: true,
-            ct: cancellationToken
-        );
+    )
+    {
+        var cloneDir = $"{repoPath}.cloning";
+        DeleteDirectory(cloneDir);
+        try
+        {
+            gitService.CloneGitRepo(
+                cloneDir,
+                url,
+                onProgress: pct => onProgress(GammaProgressType.Download, pct),
+                bare: true,
+                ct: cancellationToken
+            );
+            ReplaceRepo(cloneDir, repoPath);
+        }
+        finally
+        {
+            DeleteDirectory(cloneDir);
+        }
+    }
+
+    /// <summary>
+    /// Moves a complete repo to <paramref name="repoPath"/>, replacing a folder that isn't a valid
+    /// repo
+    /// </summary>
+    private static void ReplaceRepo(string newRepo, string repoPath)
+    {
+        DeleteDirectory(repoPath);
+        Directory.Move(newRepo, repoPath);
+    }
 
     private static void DeleteDirectory(string path)
     {

@@ -5,11 +5,27 @@ namespace Stalker.Gamma.Services;
 
 public partial class GitService
 {
+    private static Repository OpenRepository(string path)
+    {
+        GitOpenSsl.EnsureAvailable();
+        return new Repository(path);
+    }
+
+    /// <summary>
+    /// Whether there's a git repo at <paramref name="path"/>, and not e.g. a folder left by a clone
+    /// that was killed before it finished creating the repo
+    /// </summary>
+    public static bool IsValidRepo(string path)
+    {
+        GitOpenSsl.EnsureAvailable();
+        return Directory.Exists(path) && Repository.IsValid(path);
+    }
+
     public string GetLatestCommitHash(string pathToRepo)
     {
         try
         {
-            using var repo = new Repository(pathToRepo);
+            using var repo = OpenRepository(pathToRepo);
             return repo.Head.Tip.Sha;
         }
         catch (Exception e)
@@ -33,7 +49,7 @@ public partial class GitService
     {
         try
         {
-            using var repo = new Repository(pathToRepo);
+            using var repo = OpenRepository(pathToRepo);
             var remote =
                 repo.Network.Remotes["origin"]
                 ?? repo.Network.Remotes["Grokitach"]
@@ -110,8 +126,9 @@ public partial class GitService
                     },
                 },
             };
+            GitOpenSsl.EnsureAvailable();
             Repository.Clone(repoUrl, outputDir, options);
-            using var repo = new Repository(outputDir);
+            using var repo = OpenRepository(outputDir);
             repo.Config.Set("core.longpaths", true);
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
@@ -170,7 +187,7 @@ public partial class GitService
         try
         {
             List<ExtractableBlob> blobs = [];
-            using (var repo = new Repository(pathToRepo))
+            using (var repo = OpenRepository(pathToRepo))
             {
                 CollectExtractableBlobs(repo, LookupCommit(repo, branch).Tree, blobs, includePath);
             }
@@ -205,7 +222,7 @@ public partial class GitService
     {
         try
         {
-            using var repo = new Repository(pathToRepo);
+            using var repo = OpenRepository(pathToRepo);
             return LookupCommit(repo, branch).Sha;
         }
         catch (Exception e)
@@ -231,7 +248,7 @@ public partial class GitService
     {
         try
         {
-            using var repo = new Repository(pathToRepo);
+            using var repo = OpenRepository(pathToRepo);
             var commit =
                 LookupCommit(repo, branch)
                 ?? throw new InvalidOperationException($"{branch} isn't in the repo");
@@ -269,6 +286,7 @@ public partial class GitService
     {
         try
         {
+            GitOpenSsl.EnsureAvailable();
             var refs = Repository
                 .ListRemoteReferences(url)
                 .Where(x => x.TargetIdentifier is not null)
@@ -315,7 +333,7 @@ public partial class GitService
     {
         try
         {
-            using var repo = new Repository(pathToRepo);
+            using var repo = OpenRepository(pathToRepo);
             var oldCommit = repo.Lookup<Commit>(oldSha);
             var newCommit = repo.Lookup<Commit>(newSha);
             if (oldCommit is null || newCommit is null)
@@ -373,7 +391,7 @@ public partial class GitService
     {
         try
         {
-            using var repo = new Repository(pathToRepo);
+            using var repo = OpenRepository(pathToRepo);
             if (repo.Lookup<Commit>(sha) is not { } commit)
             {
                 return null;
@@ -425,7 +443,7 @@ public partial class GitService
     {
         try
         {
-            using var repo = new Repository(pathToRepo);
+            using var repo = OpenRepository(pathToRepo);
             List<string> paths = [];
             CollectBlobPaths(repo.Lookup<Commit>(sha).Tree, paths);
             return paths;
@@ -496,7 +514,7 @@ public partial class GitService
                 MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2),
             },
             // libgit2 handles aren't safe to share across threads, so each worker opens its own
-            () => new Repository(pathToRepo),
+            () => OpenRepository(pathToRepo),
             (blob, _, repo) =>
             {
                 using var content = repo.Lookup<Blob>(blob.Id).GetContentStream();
