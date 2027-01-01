@@ -7,6 +7,12 @@ public static class CurlHttp
 {
     static CurlHttp() => LibCurl.curl_global_init(LibCurl.CURL_GLOBAL_DEFAULT);
 
+    // curl only gets a function pointer, so these have to outlive every request. Passing the methods
+    // directly isn't enough: threads making the first requests at once can each create a delegate,
+    // and only one is kept. curl crashes when it calls one that was garbage collected.
+    private static readonly LibCurl.WriteCallback WriteCb = OnWrite;
+    private static readonly LibCurl.WriteCallback HeaderCb = OnHeader;
+
     private static readonly string CurDir = Path.Join(
         Path.GetDirectoryName(AppContext.BaseDirectory)
     );
@@ -68,7 +74,7 @@ public static class CurlHttp
             headerList = Impersonate(handle, session);
             LibCurl.curl_easy_setopt_str(handle, LibCurl.CURLOPT_ACCEPT_ENCODING, "");
             LibCurl.curl_easy_setopt_str(handle, LibCurl.CURLOPT_URL, url);
-            LibCurl.curl_easy_setopt_cb(handle, LibCurl.CURLOPT_WRITEFUNCTION, OnWrite);
+            LibCurl.curl_easy_setopt_cb(handle, LibCurl.CURLOPT_WRITEFUNCTION, WriteCb);
             LibCurl.curl_easy_setopt_ptr(
                 handle,
                 LibCurl.CURLOPT_WRITEDATA,
@@ -132,7 +138,7 @@ public static class CurlHttp
         {
             headerList = Impersonate(handle, session);
             LibCurl.curl_easy_setopt_str(handle, LibCurl.CURLOPT_URL, url);
-            LibCurl.curl_easy_setopt_cb(handle, LibCurl.CURLOPT_HEADERFUNCTION, OnHeader);
+            LibCurl.curl_easy_setopt_cb(handle, LibCurl.CURLOPT_HEADERFUNCTION, HeaderCb);
             LibCurl.curl_easy_setopt_ptr(
                 handle,
                 LibCurl.CURLOPT_HEADERDATA,
